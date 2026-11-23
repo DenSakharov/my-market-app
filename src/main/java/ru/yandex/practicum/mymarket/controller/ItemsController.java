@@ -1,10 +1,15 @@
 package ru.yandex.practicum.mymarket.controller;
 
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import ru.yandex.practicum.mymarket.dto.PagingDto;
+import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.service.ItemService;
 
@@ -38,5 +43,23 @@ public class ItemsController {
         ));
 
         return "items";
+    }
+
+    @GetMapping("/items/{id}/image")
+    @ResponseBody
+    public ResponseEntity<byte[]> getItemImage(@PathVariable Long id) {
+        var item = itemService.findById(id);
+
+        if (item.getImage() == null || item.getImage().length == 0) {
+            return ResponseEntity.notFound().build();
+        }
+
+        var contentType = item.getImageContentType() == null
+                ? MediaType.APPLICATION_OCTET_STREAM
+                : MediaType.parseMediaType(item.getImageContentType());
+
+        return ResponseEntity.ok()
+                .contentType(contentType)
+                .body(item.getImage());
     }
 }
