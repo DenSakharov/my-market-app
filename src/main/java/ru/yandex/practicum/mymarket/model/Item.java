@@ -15,7 +15,6 @@ public class Item {
     @Column(nullable = false, length = 2000)
     private String description;
 
-    @Lob
     @Column(name = "image")
     private byte[] image;
 
