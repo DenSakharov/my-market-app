@@ -36,4 +36,14 @@ public class CartItem {
     public int getCount() {
         return count;
     }
+
+    public void increment() {
+        count++;
+    }
+
+    public void decrement() {
+        if (count > 1) {
+            count--;
+        }
+    }
 }
