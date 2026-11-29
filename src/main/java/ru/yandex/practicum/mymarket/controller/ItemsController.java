@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseBody;
+import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.dto.PagingDto;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.ItemSort;
@@ -61,5 +62,25 @@ public class ItemsController {
         return ResponseEntity.ok()
                 .contentType(contentType)
                 .body(item.getImage());
+    }
+
+    @GetMapping("/items/{id}")
+    public String getItemPage(
+            @PathVariable("id") Long id,
+            Model model
+    ) {
+        Item item = itemService.findById(id);
+
+        ItemDto itemDto = new ItemDto(
+                id,
+                item.getTitle(),
+                item.getDescription(),
+                "items/" + id + "/image",
+                item.getPrice(),
+                0
+        );
+
+        model.addAttribute("item", itemDto);
+        return "item";
     }
 }
