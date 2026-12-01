@@ -4,23 +4,23 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
-import org.springframework.web.bind.annotation.RequestParam;
-import org.springframework.web.bind.annotation.ResponseBody;
-import ru.yandex.practicum.mymarket.dto.ItemDto;
+import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import ru.yandex.practicum.mymarket.dto.PagingDto;
-import ru.yandex.practicum.mymarket.model.Item;
+import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.ItemSort;
+import ru.yandex.practicum.mymarket.service.CartService;
 import ru.yandex.practicum.mymarket.service.ItemService;
 
 @Controller
 public class ItemsController {
 
     private final ItemService itemService;
+    private final CartService cartService;
 
-    public ItemsController(ItemService itemService) {
+    public ItemsController(ItemService itemService, CartService cartService) {
         this.itemService = itemService;
+        this.cartService = cartService;
     }
 
     @GetMapping({"/", "/items"})
@@ -69,18 +69,37 @@ public class ItemsController {
             @PathVariable("id") Long id,
             Model model
     ) {
-        Item item = itemService.findById(id);
-
-        ItemDto itemDto = new ItemDto(
-                id,
-                item.getTitle(),
-                item.getDescription(),
-                "items/" + id + "/image",
-                item.getPrice(),
-                0
-        );
-
-        model.addAttribute("item", itemDto);
+        model.addAttribute("item", itemService.findItemDtoById(id));
         return "item";
+    }
+
+    @PostMapping("/items/{id}")
+    public String updateItemCart(
+            @PathVariable("id") Long id,
+            @RequestParam("action") CartAction action,
+            Model model) {
+        cartService.updateCart(id, action);
+
+        return getItemPage(id, model);
+    }
+
+    @PostMapping("/items")
+    public String postItems(
+            @RequestParam("id") Long id,
+            @RequestParam("action") CartAction action,
+            @RequestParam(defaultValue = "") String search,
+            @RequestParam(defaultValue = "NO") ItemSort sort,
+            @RequestParam(defaultValue = "1") int pageNumber,
+            @RequestParam(defaultValue = "5") int pageSize,
+            RedirectAttributes redirectAttributes) {
+
+        cartService.updateCart(id, action);
+
+        redirectAttributes.addAttribute("search", search);
+        redirectAttributes.addAttribute("sort", sort.name());
+        redirectAttributes.addAttribute("pageNumber", pageNumber);
+        redirectAttributes.addAttribute("pageSize", pageSize);
+
+        return "redirect:/items";
     }
 }

@@ -2,6 +2,8 @@ package ru.yandex.practicum.mymarket.service;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import ru.yandex.practicum.mymarket.dto.CartDto;
+import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.Item;
@@ -48,5 +50,30 @@ public class CartServiceImpl implements CartService {
             case DELETE ->
                     cartItem.ifPresent(cartItemRepository::delete);
         }
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CartDto getCart() {
+        var cartItems = cartItemRepository.findAll();
+
+        var itemDtos = cartItems.stream()
+                .map(cartItem -> {
+                    var item = cartItem.getItem();
+                    return new ItemDto(
+                            item.getId(),
+                            item.getTitle(),
+                            item.getDescription(),
+                            "/items/" + item.getId() + "/image",
+                            item.getPrice(),
+                            cartItem.getCount());
+                })
+                .toList();
+
+        var total = itemDtos.stream()
+                .mapToLong(item -> item.price() * item.count())
+                .sum();
+
+        return new CartDto(itemDtos, total);
     }
 }

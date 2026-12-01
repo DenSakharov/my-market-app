@@ -11,8 +11,10 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.server.ResponseStatusException;
 import ru.yandex.practicum.mymarket.dto.CreateItemRequest;
 import ru.yandex.practicum.mymarket.dto.ItemDto;
+import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.ItemSort;
+import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 
 import java.io.IOException;
@@ -20,9 +22,11 @@ import java.io.IOException;
 @Service
 public class ItemServiceImpl implements ItemService {
     private final ItemRepository itemRepository;
+    private final CartItemRepository cartItemRepository;
 
-    public ItemServiceImpl(ItemRepository itemRepository) {
+    public ItemServiceImpl(ItemRepository itemRepository, CartItemRepository cartItemRepository) {
         this.itemRepository = itemRepository;
+        this.cartItemRepository = cartItemRepository;
     }
 
     @Override
@@ -43,7 +47,7 @@ public class ItemServiceImpl implements ItemService {
                         item.getDescription(),
                         "/items/" + item.getId() + "/image",
                         item.getPrice(),
-                        0
+                        getItemCount(item.getId())
                 ));
     }
 
@@ -54,6 +58,19 @@ public class ItemServiceImpl implements ItemService {
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND, "Товар не найден"
                 ));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ItemDto findItemDtoById(Long id) {
+        var item = findById(id);
+        return new ItemDto(
+                item.getId(),
+                item.getTitle(),
+                item.getDescription(),
+                "/items/" + item.getId() + "/image",
+                item.getPrice(),
+                getItemCount(id));
     }
 
     @Override
@@ -78,5 +95,10 @@ public class ItemServiceImpl implements ItemService {
         } catch (IOException e) {
             throw new IllegalStateException("Не удалось прочитать изображение", e);
         }
+    }
+
+    private int getItemCount(Long itemId) {
+        var cartItem = cartItemRepository.findByItem_Id(itemId);
+        return cartItem.map(CartItem::getCount).orElse(0);
     }
 }

@@ -11,5 +11,7 @@ public interface ItemService {
 
     Item findById(Long id);
 
+    ItemDto findItemDtoById(Long id);
+
     void createItem(CreateItemRequest request);
 }
