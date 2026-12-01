@@ -50,7 +50,7 @@ class CartServiceIntegrationTest {
     @Test
     void updateCart_shouldPersistNewCartItem() {
         // Arrange
-        Long itemId = createItem();
+        itemId = createItem();
 
         // Act
         cartService.updateCart(itemId, CartAction.PLUS);
@@ -68,7 +68,7 @@ class CartServiceIntegrationTest {
     @Test
     void updateCart_shouldPersistIncrement() {
         // Arrange
-        Long itemId = createItem();
+        itemId = createItem();
 
         var expectedCartItemId = cartItemRepository
                 .saveAndFlush(new CartItem(itemRepository.getReferenceById(itemId)))
@@ -90,7 +90,7 @@ class CartServiceIntegrationTest {
     @Test
     void updateCart_shouldPersistDecrement() {
         // Arrange
-        Long itemId = createItem();
+        itemId = createItem();
         var expectedCartItem = new CartItem(itemRepository.getReferenceById(itemId));
         expectedCartItem.increment();
         expectedCartItem.increment();
@@ -113,7 +113,7 @@ class CartServiceIntegrationTest {
     @Test
     void updateCart_shouldRemoveLastItem() {
         // Arrange
-        Long itemId = createItem();
+        itemId = createItem();
         var expectedCartItem = new CartItem(itemRepository.getReferenceById(itemId));
         cartItemRepository.saveAndFlush(expectedCartItem);
 
@@ -182,7 +182,7 @@ class CartServiceIntegrationTest {
     @Test
     void updateCart_shouldThrowWhenItemDoesNotExist() {
         // Arrange
-        itemId = Long.MAX_VALUE;
+        Long itemId = Long.MAX_VALUE;
 
         // Act & Assert
         assertThatThrownBy(() ->
