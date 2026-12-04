@@ -14,7 +14,7 @@ import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.dto.CreateItemRequest;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
-import ru.yandex.practicum.mymarket.testdata.ItemTestDataFactory;
+import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import java.util.UUID;
 
@@ -27,7 +27,7 @@ import static org.assertj.core.api.AssertionsForClassTypes.assertThatThrownBy;
 @Transactional
 class ItemServiceIntegrationTest {
 
-    private final ItemTestDataFactory testData = new ItemTestDataFactory();
+    private final TestDataFactory testData = new TestDataFactory();
 
     @Autowired
     private ItemService itemService;
@@ -56,7 +56,7 @@ class ItemServiceIntegrationTest {
         assertThat(savedItem.getPrice()).isEqualTo(request.getPrice());
         assertThat(savedItem.getImage()).containsExactly(imageBytes);
         assertThat(savedItem.getImageContentType())
-                .isEqualTo(ItemTestDataFactory.IMAGE_CONTENT_TYPE);
+                .isEqualTo(TestDataFactory.IMAGE_CONTENT_TYPE);
     }
 
     @Test
@@ -71,7 +71,7 @@ class ItemServiceIntegrationTest {
         assertThat(foundItem.getPrice()).isEqualTo(persistedItem.getPrice());
         assertThat(foundItem.getImage()).containsExactly(testData.imageBytes());
         assertThat(foundItem.getImageContentType())
-                .isEqualTo(ItemTestDataFactory.IMAGE_CONTENT_TYPE);
+                .isEqualTo(TestDataFactory.IMAGE_CONTENT_TYPE);
     }
 
     @Test

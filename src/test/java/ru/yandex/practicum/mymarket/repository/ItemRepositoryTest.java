@@ -12,7 +12,7 @@ import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.Item;
-import ru.yandex.practicum.mymarket.testdata.ItemTestDataFactory;
+import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import java.util.List;
 
@@ -25,7 +25,7 @@ class ItemRepositoryTest {
 
     private static final int PAGE_SIZE = 2;
 
-    private final ItemTestDataFactory testData = new ItemTestDataFactory();
+    private final TestDataFactory testData = new TestDataFactory();
 
     @Autowired
     private ItemRepository itemRepository;
@@ -40,7 +40,7 @@ class ItemRepositoryTest {
                 "Test Item Title",
                 "Test Item Description",
                 imageBytes,
-                ItemTestDataFactory.IMAGE_CONTENT_TYPE,
+                TestDataFactory.IMAGE_CONTENT_TYPE,
                 12_345L
         );
 
@@ -55,7 +55,7 @@ class ItemRepositoryTest {
         assertThat(loadedItem.getPrice()).isEqualTo(12_345L);
         assertThat(loadedItem.getImage()).containsExactly(imageBytes);
         assertThat(loadedItem.getImageContentType())
-                .isEqualTo(ItemTestDataFactory.IMAGE_CONTENT_TYPE);
+                .isEqualTo(TestDataFactory.IMAGE_CONTENT_TYPE);
     }
 
     @Test
@@ -175,7 +175,7 @@ class ItemRepositoryTest {
                 title,
                 description,
                 testData.imageBytes(),
-                ItemTestDataFactory.IMAGE_CONTENT_TYPE,
+                TestDataFactory.IMAGE_CONTENT_TYPE,
                 price
         );
     }

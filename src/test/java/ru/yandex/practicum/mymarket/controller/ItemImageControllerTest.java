@@ -8,8 +8,9 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.server.ResponseStatusException;
+import ru.yandex.practicum.mymarket.service.CartService;
 import ru.yandex.practicum.mymarket.service.ItemService;
-import ru.yandex.practicum.mymarket.testdata.ItemTestDataFactory;
+import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -28,13 +29,16 @@ class ItemImageControllerTest {
     private static final String PNG_CONTENT_TYPE = "image/png";
     private static final String JPEG_CONTENT_TYPE = "image/jpeg";
 
-    private final ItemTestDataFactory testData = new ItemTestDataFactory();
+    private final TestDataFactory testData = new TestDataFactory();
 
     @Autowired
     private MockMvc mockMvc;
 
     @MockitoBean
     private ItemService itemService;
+
+    @MockitoBean
+    private CartService cartService;
 
     @Test
     void getItemImage_shouldReturnPngBytesAndContentType() throws Exception {

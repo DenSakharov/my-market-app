@@ -12,7 +12,7 @@ import org.springframework.test.context.ActiveProfiles;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.Item;
-import ru.yandex.practicum.mymarket.testdata.ItemTestDataFactory;
+import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import java.util.List;
 
@@ -24,8 +24,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Import(TestcontainersConfig.class)
 class CartItemRepositoryTest {
 
-    private final ItemTestDataFactory testData =
-            new ItemTestDataFactory();
+    private final TestDataFactory testData =
+            new TestDataFactory();
 
     @Autowired
     private CartItemRepository cartItemRepository;

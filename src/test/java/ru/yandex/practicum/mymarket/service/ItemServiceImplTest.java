@@ -18,7 +18,7 @@ import ru.yandex.practicum.mymarket.dto.CreateItemRequest;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
-import ru.yandex.practicum.mymarket.testdata.ItemTestDataFactory;
+import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import java.io.IOException;
 import java.util.Optional;
@@ -37,7 +37,7 @@ class ItemServiceImplTest {
 
     private static final long ITEM_ID = 1L;
 
-    private final ItemTestDataFactory testData = new ItemTestDataFactory();
+    private final TestDataFactory testData = new TestDataFactory();
 
     @Mock
     private ItemRepository itemRepository;
@@ -69,7 +69,7 @@ class ItemServiceImplTest {
         assertThat(savedItem.getDescription()).isEqualTo(description);
         assertThat(savedItem.getImage()).containsExactly(imageBytes);
         assertThat(savedItem.getImageContentType())
-                .isEqualTo(ItemTestDataFactory.IMAGE_CONTENT_TYPE);
+                .isEqualTo(TestDataFactory.IMAGE_CONTENT_TYPE);
         assertThat(savedItem.getPrice()).isEqualTo(price);
     }
 

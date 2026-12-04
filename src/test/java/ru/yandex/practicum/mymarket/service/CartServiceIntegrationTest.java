@@ -13,7 +13,7 @@ import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
-import ru.yandex.practicum.mymarket.testdata.ItemTestDataFactory;
+import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -32,8 +32,8 @@ class CartServiceIntegrationTest {
     @Autowired
     private ItemRepository itemRepository;
 
-    private final ItemTestDataFactory testData =
-            new ItemTestDataFactory();
+    private final TestDataFactory testData =
+            new TestDataFactory();
 
     private Long itemId;
 
