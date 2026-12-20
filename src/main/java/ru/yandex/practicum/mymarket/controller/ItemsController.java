@@ -1,10 +1,12 @@
 package ru.yandex.practicum.mymarket.controller;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 import ru.yandex.practicum.mymarket.dto.PagingDto;
 import ru.yandex.practicum.mymarket.model.CartAction;
@@ -31,6 +33,14 @@ public class ItemsController {
             @RequestParam(defaultValue = "5") int pageSize,
             Model model
     ) {
+
+        if (pageNumber < 1 || pageSize < 1 || pageSize > 100) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Некорректные параметры пагинации"
+            );
+        }
+
         var page = itemService.findItems(search, sort, pageNumber, pageSize);
 
         model.addAttribute("items", page.getContent());
@@ -61,6 +71,7 @@ public class ItemsController {
 
         return ResponseEntity.ok()
                 .contentType(contentType)
+                .header("X-Content-Type-Options", "nosniff")
                 .body(item.getImage());
     }
 

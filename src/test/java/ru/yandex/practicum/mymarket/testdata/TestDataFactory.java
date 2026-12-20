@@ -8,6 +8,10 @@ import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.Order;
 
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -16,8 +20,6 @@ import java.util.stream.IntStream;
 public final class TestDataFactory {
 
     public static final String IMAGE_CONTENT_TYPE = "image/png";
-
-    private static final byte[] IMAGE_BYTES = {1, 2, 3};
 
     private final Faker faker = new Faker(
             Locale.forLanguageTag("ru"),
@@ -36,7 +38,7 @@ public final class TestDataFactory {
         return new Item(
                 faker.commerce().productName(),
                 faker.lorem().sentence(),
-                IMAGE_BYTES.clone(),
+                imageBytes(),
                 IMAGE_CONTENT_TYPE,
                 randomPrice()
         );
@@ -111,7 +113,7 @@ public final class TestDataFactory {
     }
 
     public MockMultipartFile createImage() {
-        return createImage(IMAGE_BYTES);
+        return createImage(imageBytes());
     }
 
     public MockMultipartFile createImage(byte[] content) {
@@ -124,7 +126,18 @@ public final class TestDataFactory {
     }
 
     public byte[] imageBytes() {
-        return IMAGE_BYTES.clone();
+        var image = new BufferedImage(
+                1, 1, BufferedImage.TYPE_INT_RGB
+        );
+
+        try (var output = new ByteArrayOutputStream()) {
+            ImageIO.write(image, "png", output);
+            return output.toByteArray();
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "Не удалось создать тестовое изображение", e
+            );
+        }
     }
 
     private long randomPrice() {

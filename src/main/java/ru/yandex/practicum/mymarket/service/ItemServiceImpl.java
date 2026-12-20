@@ -23,10 +23,12 @@ import java.io.IOException;
 public class ItemServiceImpl implements ItemService {
     private final ItemRepository itemRepository;
     private final CartItemRepository cartItemRepository;
+    private final ImageValidationService imageValidationService;
 
-    public ItemServiceImpl(ItemRepository itemRepository, CartItemRepository cartItemRepository) {
+    public ItemServiceImpl(ItemRepository itemRepository, CartItemRepository cartItemRepository, ImageValidationService imageValidationService) {
         this.itemRepository = itemRepository;
         this.cartItemRepository = cartItemRepository;
+        this.imageValidationService = imageValidationService;
     }
 
     @Override
@@ -78,22 +80,22 @@ public class ItemServiceImpl implements ItemService {
     public void createItem(CreateItemRequest request) {
         MultipartFile image = request.getImage();
 
-        if (image == null || image.isEmpty()) {
-            throw new IllegalArgumentException("Необходимо выбрать изображение");
-        }
+        String contentType = imageValidationService.validateImage(image);
 
         try {
             Item item = new Item(
                     request.getTitle().trim(),
                     request.getDescription().trim(),
                     image.getBytes(),
-                    image.getContentType(),
+                    contentType,
                     request.getPrice()
             );
 
             itemRepository.save(item);
         } catch (IOException e) {
-            throw new IllegalStateException("Не удалось прочитать изображение", e);
+            throw new IllegalStateException(
+                    "Не удалось прочитать изображение", e
+            );
         }
     }
 

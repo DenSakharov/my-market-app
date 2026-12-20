@@ -45,6 +45,9 @@ class ItemServiceImplTest {
     @InjectMocks
     private ItemServiceImpl itemService;
 
+    @Mock
+    private ImageValidationService imageValidationService;
+
     @Test
     void createItem_shouldTrimTextAndSaveImageMetadata() {
         CreateItemRequest request = testData.createRequest();
@@ -57,6 +60,9 @@ class ItemServiceImplTest {
         request.setTitle("  " + title + "  ");
         request.setDescription("  " + description + "  ");
         request.setImage(testData.createImage(imageBytes));
+
+        when(imageValidationService.validateImage(request.getImage()))
+                .thenReturn(TestDataFactory.IMAGE_CONTENT_TYPE);
 
         itemService.createItem(request);
 
@@ -77,6 +83,9 @@ class ItemServiceImplTest {
     void createItem_shouldRejectMissingImage() {
         CreateItemRequest request = testData.createRequest();
 
+        when(imageValidationService.validateImage(null))
+                .thenThrow(IllegalArgumentException.class);
+
         assertThatThrownBy(() -> itemService.createItem(request))
                 .isInstanceOf(IllegalArgumentException.class);
 
@@ -87,6 +96,9 @@ class ItemServiceImplTest {
     void createItem_shouldRejectEmptyImage() {
         CreateItemRequest request = testData.createRequest();
         request.setImage(testData.createImage(new byte[0]));
+
+        when(imageValidationService.validateImage(request.getImage()))
+                .thenThrow(IllegalArgumentException.class);
 
         assertThatThrownBy(() -> itemService.createItem(request))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -100,7 +112,9 @@ class ItemServiceImplTest {
         MultipartFile image = mock(MultipartFile.class);
         IOException ioException = new IOException("Ошибка чтения");
 
-        when(image.isEmpty()).thenReturn(false);
+        when(imageValidationService.validateImage(image))
+                .thenReturn("image/png");
+
         when(image.getBytes()).thenThrow(ioException);
 
         request.setImage(image);
