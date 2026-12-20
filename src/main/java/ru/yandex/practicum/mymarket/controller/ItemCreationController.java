@@ -40,7 +40,15 @@ public class ItemCreationController {
             return FORM_VIEW;
         }
 
-        itemService.createItem(request);
+        try {
+            itemService.createItem(request);
+        } catch (IllegalArgumentException e) {
+            bindingResult.rejectValue(
+                    "image", "invalid", e.getMessage()
+            );
+            return FORM_VIEW;
+        }
+
         return "redirect:/items";
     }
 }
