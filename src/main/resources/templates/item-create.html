@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Добавить товар</title>
+</head>
+<body>
+<main>
+    <h1>Добавить товар</h1>
+
+    <form th:action="@{/items/new}"
+          th:object="${createItemRequest}"
+          method="post"
+          enctype="multipart/form-data">
+
+        <div>
+            <label for="title">Название</label>
+            <input id="title" type="text" th:field="*{title}" required maxlength="255">
+            <p th:if="${#fields.hasErrors('title')}" th:errors="*{title}"></p>
+        </div>
+
+        <div>
+            <label for="description">Описание</label>
+            <textarea id="description"
+                      th:field="*{description}"
+                      required
+                      maxlength="2000"></textarea>
+            <p th:if="${#fields.hasErrors('description')}"
+               th:errors="*{description}"></p>
+        </div>
+
+        <div>
+            <label for="image">Изображение</label>
+            <input id="image"
+                   type="file"
+                   name="image"
+                   accept="image/*"
+                   required>
+            <p th:if="${#fields.hasErrors('image')}" th:errors="*{image}"></p>
+        </div>
+
+        <div>
+            <label for="price">Цена, руб.</label>
+            <input id="price"
+                   type="number"
+                   th:field="*{price}"
+                   min="0"
+                   required>
+            <p th:if="${#fields.hasErrors('price')}" th:errors="*{price}"></p>
+        </div>
+
+        <button type="submit">Сохранить товар</button>
+    </form>
+
+    <a th:href="@{/items}">Вернуться в каталог</a>
+</main>
+</body>
+</html>
