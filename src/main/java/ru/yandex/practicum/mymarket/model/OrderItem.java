@@ -1,44 +1,36 @@
 package ru.yandex.practicum.mymarket.model;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Table;
 
-@Entity
-@Table(name = "order_items")
+@Table("order_items")
 public class OrderItem {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "order_id", nullable = false)
-    private Order order;
+    private Long orderId;
 
-    @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "item_id", nullable = false)
-    private Item item;
+    private Long itemId;
 
-    @Column(nullable = false)
     private String title;
 
-    @Column(nullable = false)
     private long price;
 
-    @Column(nullable = false)
     private int count;
 
     protected OrderItem() {
     }
 
-    public OrderItem(Order order, Item item, int count) {
+    public OrderItem(Long orderId, Item item, int count) {
         if (count <= 0) {
             throw new IllegalArgumentException(
                     "Количество должно быть положительным"
             );
         }
 
-        this.order = order;
-        this.item = item;
+        this.orderId = orderId;
+        this.itemId = item.getId();
         this.title = item.getTitle();
         this.price = item.getPrice();
         this.count = count;
@@ -48,12 +40,12 @@ public class OrderItem {
         return id;
     }
 
-    public Order getOrder() {
-        return order;
+    public Long getOrderId() {
+        return orderId;
     }
 
-    public Item getItem() {
-        return item;
+    public Long getItemId() {
+        return itemId;
     }
 
     public String getTitle() {

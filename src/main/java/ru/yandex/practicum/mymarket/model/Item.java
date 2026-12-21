@@ -1,27 +1,17 @@
 package ru.yandex.practicum.mymarket.model;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Table;
 
-@Entity
-@Table(name = "items")
+@Table("items")
 public class Item {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false)
     private String title;
-
-    @Column(nullable = false, length = 2000)
     private String description;
-
-    @Column(name = "image")
     private byte[] image;
-
-    @Column(name = "image_content_type")
     private String imageContentType;
-
-    @Column(nullable = false)
     private long price;
 
     protected Item() {
