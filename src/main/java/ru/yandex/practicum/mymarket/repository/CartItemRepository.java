@@ -1,11 +1,10 @@
 package ru.yandex.practicum.mymarket.repository;
 
-import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.repository.reactive.ReactiveCrudRepository;
+import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.model.CartItem;
 
-import java.util.Optional;
+public interface CartItemRepository extends ReactiveCrudRepository<CartItem, Long> {
 
-public interface CartItemRepository extends JpaRepository<CartItem, Long> {
-
-    Optional<CartItem> findByItem_Id(Long itemId);
+    Mono<CartItem> findByItemId(Long itemId);
 }

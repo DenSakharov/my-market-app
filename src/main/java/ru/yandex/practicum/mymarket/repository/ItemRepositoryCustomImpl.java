@@ -1,44 +1,55 @@
 package ru.yandex.practicum.mymarket.repository;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
-import jakarta.persistence.TypedQuery;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.model.Item;
-
-import java.util.List;
 
 @Repository
 public class ItemRepositoryCustomImpl implements ItemRepositoryCustom {
-    @PersistenceContext
-    private EntityManager entityManager;
+    private final DatabaseClient databaseClient;
+
+    public ItemRepositoryCustomImpl(DatabaseClient databaseClient) {
+        this.databaseClient = databaseClient;
+    }
 
     @Override
-    public Page<Item> search(String search, Pageable pageable) {
+    public Mono<Page<Item>> findItems(String search, Pageable pageable) {
         String condition = """
-                from Item i
-                where (:search = '' or
-                    lower(i.title) like lower(concat('%', :search, '%')) or
-                    lower(i.description) like lower(concat('%', :search, '%')))
-                """;
+        FROM items i
+        WHERE (:search = '' OR
+            LOWER(i.title) LIKE LOWER(CONCAT('%', :search, '%')) OR
+            LOWER(i.description) LIKE LOWER(CONCAT('%', :search, '%')))
+        """;
 
-        TypedQuery<Item> query = entityManager.createQuery(
-                "select i " + condition + orderBy(pageable), Item.class);
-        query.setParameter("search", search == null ? "" : search.trim());
-        query.setFirstResult((int) pageable.getOffset());
-        query.setMaxResults(pageable.getPageSize());
+        String searchValue = search == null ? "" : search.trim();
 
-        List<Item> items = query.getResultList();
+        Flux<Item> items = databaseClient
+                .sql("SELECT i.* " + condition + orderBy(pageable)
+                        + " LIMIT :limit OFFSET :offset")
+                .bind("search", searchValue)
+                .bind("limit", pageable.getPageSize())
+                .bind("offset", pageable.getOffset())
+                .mapProperties(Item.class)
+                .all();
 
-        Long total = entityManager.createQuery(
-                        "select count(i) " + condition, Long.class)
-                .setParameter("search", search == null ? "" : search.trim())
-                .getSingleResult();
+        Mono<Long> total = databaseClient
+                .sql("SELECT COUNT(*) " + condition)
+                .bind("search", searchValue)
+                .mapValue(Long.class)
+                .one();
 
-        return new PageImpl<>(items, pageable, total);
+        return items.collectList()
+                .zipWith(total)
+                .map(tuple -> new PageImpl<>(
+                        tuple.getT1(),
+                        pageable,
+                        tuple.getT2()
+                ));
     }
 
     private String orderBy(Pageable pageable) {
@@ -48,8 +59,8 @@ public class ItemRepositoryCustomImpl implements ItemRepositoryCustom {
 
         String property = pageable.getSort().iterator().next().getProperty();
         return switch (property) {
-            case "title" -> " order by lower(i.title)";
-            case "price" -> " order by i.price";
+            case "title" -> " order by lower(i.title), i.id";
+            case "price" -> " order by i.price, i.id";
             default -> " order by i.id";
         };
     }
