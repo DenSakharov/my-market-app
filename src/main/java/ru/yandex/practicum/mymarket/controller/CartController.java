@@ -2,6 +2,7 @@ package ru.yandex.practicum.mymarket.controller;
 
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
+import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.service.CartService;
 import org.springframework.ui.Model;
@@ -16,23 +17,23 @@ public class CartController {
     }
 
     @GetMapping("/cart/items")
-    public String getCartItems(Model model) {
-        var cartDto = cartService.getCart();
+    public Mono<String> getCartItems(Model model) {
+        return cartService.getCart()
+                .map(cartDto -> {
+                    model.addAttribute("items", cartDto.items());
+                    model.addAttribute("total", cartDto.total());
 
-        model.addAttribute("items", cartDto.items());
-        model.addAttribute("total", cartDto.total());
-
-        return "cart";
+                    return "cart";
+                });
     }
 
     @PostMapping("/cart/items")
-    public String updateCartItems(
+    public Mono<String> updateCartItems(
             @RequestParam("id") Long id,
             @RequestParam("action") CartAction action,
             Model model) {
 
-        cartService.updateCart(id, action);
-
-        return getCartItems(model);
+        return cartService.updateCart(id, action)
+                .then(getCartItems(model));
     }
 }
