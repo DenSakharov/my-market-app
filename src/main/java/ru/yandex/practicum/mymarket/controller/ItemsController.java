@@ -1,5 +1,6 @@
 package ru.yandex.practicum.mymarket.controller;
 
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -9,8 +10,9 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.util.UriComponentsBuilder;
 import reactor.core.publisher.Mono;
+import ru.yandex.practicum.mymarket.dto.CartActionRequest;
+import ru.yandex.practicum.mymarket.dto.ItemActionRequest;
 import ru.yandex.practicum.mymarket.dto.PagingDto;
-import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.service.CartService;
 import ru.yandex.practicum.mymarket.service.ItemService;
@@ -92,32 +94,29 @@ public class ItemsController {
     @PostMapping("/items/{id}")
     public Mono<String> updateItemCart(
             @PathVariable("id") Long id,
-            @RequestParam("action") CartAction action,
+            @Valid @ModelAttribute ItemActionRequest request,
             Model model) {
-        return cartService.updateCart(id, action)
+
+        return cartService.updateCart(id, request.action())
                 .then(getItemPage(id, model));
     }
-
     @PostMapping("/items")
     public Mono<String> postItems(
-            @RequestParam("id") Long id,
-            @RequestParam("action") CartAction action,
-            @RequestParam(defaultValue = "") String search,
-            @RequestParam(defaultValue = "NO") ItemSort sort,
-            @RequestParam(defaultValue = "1") int pageNumber,
-            @RequestParam(defaultValue = "5") int pageSize) {
+            @Valid @ModelAttribute CartActionRequest request) {
 
         String redirectUrl = UriComponentsBuilder
                 .fromPath("/items")
                 .queryParam("search", "{search}")
-                .queryParam("sort", sort.name())
-                .queryParam("pageNumber", pageNumber)
-                .queryParam("pageSize", pageSize)
+                .queryParam("sort", request.getSort().name())
+                .queryParam("pageNumber", request.getPageNumber())
+                .queryParam("pageSize", request.getPageSize())
                 .encode()
-                .buildAndExpand(search)
+                .buildAndExpand(request.getSearch())
                 .toUriString();
 
-        return cartService.updateCart(id, action)
+        return cartService.updateCart(
+                        request.getId(),
+                        request.getAction())
                 .thenReturn("redirect:" + redirectUrl);
     }
 }

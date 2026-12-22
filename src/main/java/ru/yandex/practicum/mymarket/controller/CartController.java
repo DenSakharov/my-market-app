@@ -1,9 +1,10 @@
 package ru.yandex.practicum.mymarket.controller;
 
+import jakarta.validation.Valid;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
-import ru.yandex.practicum.mymarket.model.CartAction;
+import ru.yandex.practicum.mymarket.dto.CartActionRequest;
 import ru.yandex.practicum.mymarket.service.CartService;
 import org.springframework.ui.Model;
 
@@ -29,11 +30,10 @@ public class CartController {
 
     @PostMapping("/cart/items")
     public Mono<String> updateCartItems(
-            @RequestParam("id") Long id,
-            @RequestParam("action") CartAction action,
+            @Valid @ModelAttribute CartActionRequest request,
             Model model) {
 
-        return cartService.updateCart(id, action)
+        return cartService.updateCart(request.getId(), request.getAction())
                 .then(getCartItems(model));
     }
 }
