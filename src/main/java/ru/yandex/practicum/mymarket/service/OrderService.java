@@ -1,14 +1,14 @@
 package ru.yandex.practicum.mymarket.service;
 
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.dto.OrderDto;
-
-import java.util.List;
 
 public interface OrderService {
 
-    List<OrderDto> findAll();
+    Flux<OrderDto> findAll();
 
-    OrderDto findById(Long id);
+    Mono<OrderDto> findById(Long id);
 
-    Long buy();
+    Mono<Long> buy();
 }

@@ -4,7 +4,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
-import org.springframework.web.multipart.MultipartFile;
+import org.springframework.http.codec.multipart.FilePart;
 
 public class CreateItemRequest {
     @NotBlank
@@ -16,7 +16,7 @@ public class CreateItemRequest {
     private String description;
 
     @NotNull
-    private MultipartFile image;
+    private FilePart image;
 
     @NotNull
     @PositiveOrZero
@@ -38,11 +38,11 @@ public class CreateItemRequest {
         this.description = description;
     }
 
-    public MultipartFile getImage() {
+    public FilePart getImage() {
         return image;
     }
 
-    public void setImage(MultipartFile image) {
+    public void setImage(FilePart image) {
         this.image = image;
     }
 
