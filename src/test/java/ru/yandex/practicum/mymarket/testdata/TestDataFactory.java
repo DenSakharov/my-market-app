@@ -1,8 +1,10 @@
 package ru.yandex.practicum.mymarket.testdata;
 
 import com.github.javafaker.Faker;
-import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.core.io.buffer.DefaultDataBufferFactory;
+import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.test.util.ReflectionTestUtils;
+import reactor.core.publisher.Flux;
 import ru.yandex.practicum.mymarket.dto.CreateItemRequest;
 import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.model.Item;
@@ -16,6 +18,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.stream.IntStream;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 public final class TestDataFactory {
 
@@ -74,8 +79,7 @@ public final class TestDataFactory {
     }
 
     public Order createOrder(Long id, Item item, int count) {
-        var order = new Order();
-        order.addItem(item, count);
+        var order = new Order(item.getPrice() * count);
         ReflectionTestUtils.setField(order, "id", id);
         return order;
     }
@@ -112,17 +116,21 @@ public final class TestDataFactory {
         );
     }
 
-    public MockMultipartFile createImage() {
+    public FilePart createImage() {
         return createImage(imageBytes());
     }
 
-    public MockMultipartFile createImage(byte[] content) {
-        return new MockMultipartFile(
-                "image",
-                "photo.png",
-                IMAGE_CONTENT_TYPE,
-                content
-        );
+    public FilePart createImage(byte[] content) {
+        FilePart filePart = mock(FilePart.class);
+
+        when(filePart.content())
+                .thenReturn(Flux.defer(() ->
+                        Flux.just(
+                                DefaultDataBufferFactory.sharedInstance.wrap(content)
+                        )
+                ));
+
+        return filePart;
     }
 
     public byte[] imageBytes() {

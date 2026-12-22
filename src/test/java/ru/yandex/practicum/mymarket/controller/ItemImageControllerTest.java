@@ -2,21 +2,20 @@ package ru.yandex.practicum.mymarket.controller;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.autoconfigure.web.reactive.WebFluxTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.service.CartService;
 import ru.yandex.practicum.mymarket.service.ItemService;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import static org.mockito.Mockito.*;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
-@WebMvcTest(ItemsController.class)
+@WebFluxTest(ItemsController.class)
 class ItemImageControllerTest {
 
     private static final long PNG_ITEM_ID = 1L;
@@ -32,7 +31,7 @@ class ItemImageControllerTest {
     private final TestDataFactory testData = new TestDataFactory();
 
     @Autowired
-    private MockMvc mockMvc;
+    private WebTestClient webTestClient;
 
     @MockitoBean
     private ItemService itemService;
@@ -41,86 +40,118 @@ class ItemImageControllerTest {
     private CartService cartService;
 
     @Test
-    void getItemImage_shouldReturnPngBytesAndContentType() throws Exception {
+    void getItemImage_shouldReturnPngBytesAndContentType() {
         byte[] imageBytes = {1, 2, 3, 4};
-        when(itemService.findById(PNG_ITEM_ID))
-                .thenReturn(testData.createItem(imageBytes, PNG_CONTENT_TYPE));
 
-        mockMvc.perform(get("/items/{id}/image", PNG_ITEM_ID))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.IMAGE_PNG))
-                .andExpect(content().bytes(imageBytes));
+        when(itemService.findById(PNG_ITEM_ID))
+                .thenReturn(Mono.just(
+                        testData.createItem(imageBytes, PNG_CONTENT_TYPE)
+                ));
+
+        webTestClient.get()
+                .uri("/items/{id}/image", PNG_ITEM_ID)
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().contentTypeCompatibleWith(MediaType.IMAGE_PNG)
+                .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
+                .expectBody(byte[].class).isEqualTo(imageBytes);
 
         verify(itemService).findById(PNG_ITEM_ID);
     }
 
     @Test
-    void getItemImage_shouldReturnJpegBytesAndContentType() throws Exception {
+    void getItemImage_shouldReturnJpegBytesAndContentType() {
         byte[] imageBytes = {5, 6, 7, 8};
-        when(itemService.findById(JPEG_ITEM_ID))
-                .thenReturn(testData.createItem(imageBytes, JPEG_CONTENT_TYPE));
 
-        mockMvc.perform(get("/items/{id}/image", JPEG_ITEM_ID))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.IMAGE_JPEG))
-                .andExpect(content().bytes(imageBytes));
+        when(itemService.findById(JPEG_ITEM_ID))
+                .thenReturn(Mono.just(
+                        testData.createItem(imageBytes, JPEG_CONTENT_TYPE)
+                ));
+
+        webTestClient.get()
+                .uri("/items/{id}/image", JPEG_ITEM_ID)
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().contentTypeCompatibleWith(MediaType.IMAGE_JPEG)
+                .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
+                .expectBody(byte[].class).isEqualTo(imageBytes);
 
         verify(itemService).findById(JPEG_ITEM_ID);
     }
 
     @Test
-    void getItemImage_shouldReturn404WhenImageIsNull() throws Exception {
+    void getItemImage_shouldReturn404WhenImageIsNull() {
         when(itemService.findById(NULL_IMAGE_ITEM_ID))
-                .thenReturn(testData.createItem(null, PNG_CONTENT_TYPE));
+                .thenReturn(Mono.just(
+                        testData.createItem(null, PNG_CONTENT_TYPE)
+                ));
 
-        mockMvc.perform(get("/items/{id}/image", NULL_IMAGE_ITEM_ID))
-                .andExpect(status().isNotFound());
+        webTestClient.get()
+                .uri("/items/{id}/image", NULL_IMAGE_ITEM_ID)
+                .exchange()
+                .expectStatus().isNotFound();
 
         verify(itemService).findById(NULL_IMAGE_ITEM_ID);
     }
 
     @Test
-    void getItemImage_shouldReturn404WhenImageIsEmpty() throws Exception {
+    void getItemImage_shouldReturn404WhenImageIsEmpty() {
         when(itemService.findById(EMPTY_IMAGE_ITEM_ID))
-                .thenReturn(testData.createItem(new byte[0], PNG_CONTENT_TYPE));
+                .thenReturn(Mono.just(
+                        testData.createItem(new byte[0], PNG_CONTENT_TYPE)
+                ));
 
-        mockMvc.perform(get("/items/{id}/image", EMPTY_IMAGE_ITEM_ID))
-                .andExpect(status().isNotFound());
+        webTestClient.get()
+                .uri("/items/{id}/image", EMPTY_IMAGE_ITEM_ID)
+                .exchange()
+                .expectStatus().isNotFound();
 
         verify(itemService).findById(EMPTY_IMAGE_ITEM_ID);
     }
 
     @Test
-    void getItemImage_shouldReturn404WhenItemDoesNotExist() throws Exception {
+    void getItemImage_shouldReturn404WhenItemDoesNotExist() {
         when(itemService.findById(MISSING_ITEM_ID))
-                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
+                .thenReturn(Mono.error(
+                        new ResponseStatusException(HttpStatus.NOT_FOUND)
+                ));
 
-        mockMvc.perform(get("/items/{id}/image", MISSING_ITEM_ID))
-                .andExpect(status().isNotFound());
+        webTestClient.get()
+                .uri("/items/{id}/image", MISSING_ITEM_ID)
+                .exchange()
+                .expectStatus().isNotFound();
 
         verify(itemService).findById(MISSING_ITEM_ID);
     }
 
     @Test
-    void getItemImage_shouldUseOctetStreamWhenContentTypeIsNull() throws Exception {
+    void getItemImage_shouldUseOctetStreamWhenContentTypeIsNull() {
         byte[] imageBytes = {9, 10, 11};
-        when(itemService.findById(NULL_CONTENT_TYPE_ITEM_ID))
-                .thenReturn(testData.createItem(imageBytes, null));
 
-        mockMvc.perform(get("/items/{id}/image", NULL_CONTENT_TYPE_ITEM_ID))
-                .andExpect(status().isOk())
-                .andExpect(content().contentTypeCompatibleWith(
+        when(itemService.findById(NULL_CONTENT_TYPE_ITEM_ID))
+                .thenReturn(Mono.just(
+                        testData.createItem(imageBytes, null)
+                ));
+
+        webTestClient.get()
+                .uri("/items/{id}/image", NULL_CONTENT_TYPE_ITEM_ID)
+                .exchange()
+                .expectStatus().isOk()
+                .expectHeader().contentTypeCompatibleWith(
                         MediaType.APPLICATION_OCTET_STREAM
-                ))
-                .andExpect(content().bytes(imageBytes));
+                )
+                .expectHeader().valueEquals("X-Content-Type-Options", "nosniff")
+                .expectBody(byte[].class).isEqualTo(imageBytes);
 
         verify(itemService).findById(NULL_CONTENT_TYPE_ITEM_ID);
     }
 
     @Test
-    void getItemImage_shouldReturn400WhenIdIsNotNumeric() throws Exception {
-        mockMvc.perform(get("/items/abc/image"))
-                .andExpect(status().isBadRequest());
+    void getItemImage_shouldReturn400WhenIdIsNotNumeric() {
+        webTestClient.get()
+                .uri("/items/abc/image")
+                .exchange()
+                .expectStatus().isBadRequest();
 
         verifyNoInteractions(itemService);
     }

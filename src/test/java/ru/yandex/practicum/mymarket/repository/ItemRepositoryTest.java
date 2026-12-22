@@ -1,15 +1,14 @@
 package ru.yandex.practicum.mymarket.repository;
 
-import jakarta.persistence.EntityManager;
-import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.orm.jpa.DataJpaTest;
+import org.springframework.boot.test.autoconfigure.data.r2dbc.DataR2dbcTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.test.context.ActiveProfiles;
+import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
@@ -18,7 +17,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@DataJpaTest
+@DataR2dbcTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfig.class)
 class ItemRepositoryTest {
@@ -30,12 +29,28 @@ class ItemRepositoryTest {
     @Autowired
     private ItemRepository itemRepository;
 
-    @PersistenceContext
-    private EntityManager entityManager;
+    @Autowired
+    private CartItemRepository cartItemRepository;
+
+    @Autowired
+    private OrderItemRepository orderItemRepository;
+
+    @Autowired
+    private OrderRepository orderRepository;
+
+    @BeforeEach
+    void setUp() {
+        orderItemRepository.deleteAll()
+                .then(orderRepository.deleteAll())
+                .then(cartItemRepository.deleteAll())
+                .then(itemRepository.deleteAll())
+                .block();
+    }
 
     @Test
     void saveAndFindById_shouldPersistAllItemFields() {
         byte[] imageBytes = {10, 20, 30, 40};
+
         Item item = createItem(
                 "Test Item Title",
                 "Test Item Description",
@@ -44,71 +59,84 @@ class ItemRepositoryTest {
                 12_345L
         );
 
-        Item savedItem = itemRepository.saveAndFlush(item);
-        entityManager.clear();
+        Item savedItem = itemRepository.save(item).block();
 
-        Item loadedItem = itemRepository.findById(savedItem.getId()).orElseThrow();
+        StepVerifier.create(
+                        itemRepository.findById(savedItem.getId()))
+                .assertNext(loadedItem -> {
+                    assertThat(loadedItem.getId())
+                            .isEqualTo(savedItem.getId());
 
-        assertThat(loadedItem.getId()).isEqualTo(savedItem.getId());
-        assertThat(loadedItem.getTitle()).isEqualTo("Test Item Title");
-        assertThat(loadedItem.getDescription()).isEqualTo("Test Item Description");
-        assertThat(loadedItem.getPrice()).isEqualTo(12_345L);
-        assertThat(loadedItem.getImage()).containsExactly(imageBytes);
-        assertThat(loadedItem.getImageContentType())
-                .isEqualTo(TestDataFactory.IMAGE_CONTENT_TYPE);
+                    assertThat(loadedItem.getTitle())
+                            .isEqualTo("Test Item Title");
+
+                    assertThat(loadedItem.getDescription())
+                            .isEqualTo("Test Item Description");
+
+                    assertThat(loadedItem.getPrice())
+                            .isEqualTo(12_345L);
+
+                    assertThat(loadedItem.getImage())
+                            .containsExactly(imageBytes);
+
+                    assertThat(loadedItem.getImageContentType())
+                            .isEqualTo(TestDataFactory.IMAGE_CONTENT_TYPE);
+                })
+                .verifyComplete();
     }
 
     @Test
     void search_shouldFindItemByTitle() {
-        itemRepository.saveAndFlush(createItem(
+        itemRepository.save(createItem(
                 "Test Item Title",
                 "Test Item Description",
                 12_345L
-        ));
+        )).block();
 
-        Page<Item> result = itemRepository.search(
-                "Test",
-                PageRequest.of(0, 10)
-        );
-
-        assertThat(result.getContent())
-                .extracting(Item::getTitle)
-                .containsExactly("Test Item Title");
+        StepVerifier.create(itemRepository.findItems(
+                        "Title",
+                        PageRequest.of(0, 10)))
+                .assertNext(result ->
+                        assertThat(result.getContent())
+                                .extracting(Item::getTitle)
+                                .containsExactly("Test Item Title"))
+                .verifyComplete();
     }
 
     @Test
     void search_shouldFindItemByDescription() {
-        itemRepository.saveAndFlush(createItem(
+        itemRepository.save(createItem(
                 "Test Item Title",
                 "Test Item Description",
                 12_345L
-        ));
+        )).block();
 
-        Page<Item> result = itemRepository.search(
-                "Description",
-                PageRequest.of(0, 10)
-        );
-
-        assertThat(result.getContent())
-                .extracting(Item::getTitle)
-                .containsExactly("Test Item Title");
+        StepVerifier.create(itemRepository.findItems(
+                        "Description",
+                        PageRequest.of(0, 10)))
+                .assertNext(result ->
+                        assertThat(result.getContent())
+                                .extracting(Item::getTitle)
+                                .containsExactly("Test Item Title"))
+                .verifyComplete();
     }
 
     @Test
     void search_shouldReturnEmptyPageWhenNothingMatches() {
-        itemRepository.saveAndFlush(createItem(
+        itemRepository.save(createItem(
                 "Test Item Title",
                 "Test Item Description",
                 12_345L
-        ));
+        )).block();
 
-        Page<Item> result = itemRepository.search(
-                "camera",
-                PageRequest.of(0, 10)
-        );
-
-        assertThat(result.getContent()).isEmpty();
-        assertThat(result.getTotalElements()).isZero();
+        StepVerifier.create(itemRepository.findItems(
+                        "camera",
+                        PageRequest.of(0, 10)))
+                .assertNext(result -> {
+                    assertThat(result.getContent()).isEmpty();
+                    assertThat(result.getTotalElements()).isZero();
+                })
+                .verifyComplete();
     }
 
     @Test
@@ -117,8 +145,7 @@ class ItemRepositoryTest {
                 createItem("search item A", "common search phrase", 300L),
                 createItem("search item B", "common search phrase", 100L),
                 createItem("search item C", "common search phrase", 200L)
-        ));
-        itemRepository.flush();
+        )).then().block();
 
         PageRequest firstPageRequest = PageRequest.of(
                 0,
@@ -126,25 +153,35 @@ class ItemRepositoryTest {
                 Sort.by("price").ascending()
         );
 
-        Page<Item> firstPage = itemRepository.search(
-                "common search phrase",
-                firstPageRequest
-        );
-        Page<Item> secondPage = itemRepository.search(
-                "common search phrase",
-                firstPageRequest.next()
-        );
+        StepVerifier.create(itemRepository.findItems(
+                        "common search phrase",
+                        firstPageRequest))
+                .assertNext(firstPage -> {
+                    assertThat(firstPage.getContent())
+                            .extracting(Item::getTitle)
+                            .containsExactly(
+                                    "search item B",
+                                    "search item C"
+                            );
 
-        assertThat(firstPage.getContent())
-                .extracting(Item::getTitle)
-                .containsExactly("search item B", "search item C");
-        assertThat(firstPage.getTotalElements()).isEqualTo(3);
-        assertThat(firstPage.hasNext()).isTrue();
+                    assertThat(firstPage.getTotalElements())
+                            .isEqualTo(3);
 
-        assertThat(secondPage.getContent())
-                .extracting(Item::getTitle)
-                .containsExactly("search item A");
-        assertThat(secondPage.hasPrevious()).isTrue();
+                    assertThat(firstPage.hasNext()).isTrue();
+                })
+                .verifyComplete();
+
+        StepVerifier.create(itemRepository.findItems(
+                        "common search phrase",
+                        firstPageRequest.next()))
+                .assertNext(secondPage -> {
+                    assertThat(secondPage.getContent())
+                            .extracting(Item::getTitle)
+                            .containsExactly("search item A");
+
+                    assertThat(secondPage.hasPrevious()).isTrue();
+                })
+                .verifyComplete();
     }
 
     @Test
@@ -153,24 +190,30 @@ class ItemRepositoryTest {
                 createItem("search item C", "common search phrase", 100L),
                 createItem("search item A", "common search phrase", 300L),
                 createItem("search item B", "common search phrase", 200L)
-        ));
-        itemRepository.flush();
+        )).then().block();
 
-        Page<Item> result = itemRepository.search(
-                "common search phrase",
-                PageRequest.of(0, 10, Sort.by("title").ascending())
-        );
-
-        assertThat(result.getContent())
-                .extracting(Item::getTitle)
-                .containsExactly(
-                        "search item A",
-                        "search item B",
-                        "search item C"
-                );
+        StepVerifier.create(itemRepository.findItems(
+                        "common search phrase",
+                        PageRequest.of(
+                                0, 10,
+                                Sort.by("title").ascending()
+                        )))
+                .assertNext(result ->
+                        assertThat(result.getContent())
+                                .extracting(Item::getTitle)
+                                .containsExactly(
+                                        "search item A",
+                                        "search item B",
+                                        "search item C"
+                                ))
+                .verifyComplete();
     }
 
-    private Item createItem(String title, String description, long price) {
+    private Item createItem(
+            String title,
+            String description,
+            long price
+    ) {
         return createItem(
                 title,
                 description,
@@ -187,6 +230,8 @@ class ItemRepositoryTest {
             String contentType,
             long price
     ) {
-        return testData.createItem(title, description, image, contentType, price);
+        return testData.createItem(
+                title, description, image, contentType, price
+        );
     }
 }

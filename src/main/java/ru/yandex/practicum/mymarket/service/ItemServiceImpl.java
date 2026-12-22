@@ -114,6 +114,12 @@ public class ItemServiceImpl implements ItemService {
     }
 
     private Mono<byte[]> readImage(FilePart image) {
+        if (image == null) {
+            return Mono.error(
+                    new IllegalArgumentException("Выберите файл изображения")
+            );
+        }
+
         return DataBufferUtils.join(image.content(), maxImageSize)
                 .map(buffer -> {
                     try {
