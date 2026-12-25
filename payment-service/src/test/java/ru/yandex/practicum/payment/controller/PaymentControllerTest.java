@@ -3,20 +3,34 @@ package ru.yandex.practicum.payment.controller;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.test.util.ReflectionTestUtils;
+import ru.yandex.practicum.payment.service.PaymentService;
+
+import java.math.BigDecimal;
+import java.util.concurrent.atomic.AtomicReference;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
         properties = "payment.initial-balance=1000"
 )
-@DirtiesContext(
-        classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD
-)
 class PaymentControllerTest {
 
     @Autowired
     private WebTestClient client;
+
+    @Autowired
+    private PaymentService paymentService;
+
+    @BeforeEach
+    void resetBalance() {
+        ReflectionTestUtils.setField(
+                paymentService,
+                "balance",
+                new AtomicReference<>(BigDecimal.valueOf(1000))
+        );
+    }
 
     @Test
     void getBalance_shouldReturnCurrentBalance() {
