@@ -46,11 +46,47 @@
         </div>
         <div class="row p-2">
             <div class="col">
-                <form action="/buy" method="post" th:if="${!items.isEmpty()}">
+                <div th:if="${paymentError == 'insufficient'}"
+                     class="alert alert-danger">
+                    Покупка не выполнена. Недостаточно средств.
+                </div>
+
+                <div th:if="${paymentError == 'unavailable'}"
+                     class="alert alert-danger">
+                    Не удалось подтвердить оплату.
+                    Проверьте состояние платежа.
+                </div>
+
+                <div th:if="${paymentAvailable}"
+                     class="alert alert-info">
+                    Баланс:
+                    <strong th:text="${balance} + ' руб.'"></strong>
+                </div>
+
+                <div th:if="${!paymentAvailable and paymentError != 'unavailable'}"
+                     class="alert alert-danger">
+                    Платёжный сервис недоступен.
+                    Попробуйте позже.
+                </div>
+
+                <div th:if="${paymentAvailable and !sufficientFunds and paymentError != 'insufficient'}"
+                     class="alert alert-warning">
+                    Недостаточно средств для покупки.
+                </div>
+
+                <form action="/buy" method="post"
+                      th:if="${!items.isEmpty()}">
+
                     <div class="hstack gap-3">
-                        <h2 th:text="'Итого: '+${total}+' руб.'"/>
-                        <button class="btn btn-warning ms-auto">Купить</button>
+                        <h2 th:text="'Итого: ' + ${total} + ' руб.'"></h2>
+
+                        <button type="submit"
+                                class="btn btn-warning ms-auto"
+                                th:disabled="${!paymentAvailable or !sufficientFunds}">
+                            Купить
+                        </button>
                     </div>
+
                 </form>
             </div>
         </div>
