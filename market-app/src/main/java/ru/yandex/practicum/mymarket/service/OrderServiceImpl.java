@@ -19,6 +19,7 @@ import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderRepository;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 @Service
@@ -28,14 +29,16 @@ public class OrderServiceImpl implements OrderService {
     private final OrderItemRepository orderItemRepository;
     private final CartItemRepository cartItemRepository;
     private final ItemService itemService;
+    private final PaymentClientService paymentClientService;
 
     public OrderServiceImpl(
             OrderRepository orderRepository, OrderItemRepository orderItemRepository,
-            CartItemRepository cartItemRepository, ItemService itemService) {
+            CartItemRepository cartItemRepository, ItemService itemService, PaymentClientService paymentClientService) {
         this.orderRepository = orderRepository;
         this.orderItemRepository = orderItemRepository;
         this.cartItemRepository = cartItemRepository;
         this.itemService = itemService;
+        this.paymentClientService = paymentClientService;
     }
 
     @Override
@@ -67,7 +70,10 @@ public class OrderServiceImpl implements OrderService {
                 .collectList()
                 .flatMap(cartItems ->
                         loadPositions(cartItems)
-                                .flatMap(this::createOrder)
+                                .flatMap(positions ->
+                                        payForOrder(positions)
+                                                .then(Mono.defer(() ->
+                                                        createOrder(positions))))
                                 .flatMap(orderId ->
                                         cartItemRepository.deleteAll(cartItems)
                                                 .thenReturn(orderId))
@@ -87,11 +93,10 @@ public class OrderServiceImpl implements OrderService {
                 .collectList();
     }
 
-    private Mono<Long> createOrder(List<Tuple2<Item, Integer>> positions) {
-        long totalSum = positions.stream()
-                .mapToLong(tuple ->
-                        tuple.getT1().getPrice() * tuple.getT2())
-                .sum();
+    private Mono<Long> createOrder(
+            List<Tuple2<Item, Integer>> positions
+    ) {
+        long totalSum = calculateTotalSum(positions);
 
         var order = new Order(totalSum);
 
@@ -137,5 +142,36 @@ public class OrderServiceImpl implements OrderService {
                         orderItem.getPrice(),
                         orderItem.getCount()
                 ));
+    }
+
+    private long calculateTotalSum(
+            List<Tuple2<Item, Integer>> positions
+    ) {
+        return positions.stream()
+                .mapToLong(tuple ->
+                        tuple.getT1().getPrice() * tuple.getT2())
+                .sum();
+    }
+
+    private Mono<Void> payForOrder(
+            List<Tuple2<Item, Integer>> positions
+    ) {
+        BigDecimal amount = BigDecimal.valueOf(
+                calculateTotalSum(positions));
+
+        return paymentClientService.makePayment(amount)
+                .switchIfEmpty(Mono.error(() ->
+                        new ResponseStatusException(
+                                HttpStatus.BAD_GATEWAY,
+                                "Платёжный сервис вернул пустой ответ")))
+                .flatMap(response -> {
+                    if (!Boolean.TRUE.equals(response.getSuccess())) {
+                        return Mono.error(new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "Оплата не выполнена"));
+                    }
+
+                    return Mono.<Void>empty();
+                });
     }
 }
