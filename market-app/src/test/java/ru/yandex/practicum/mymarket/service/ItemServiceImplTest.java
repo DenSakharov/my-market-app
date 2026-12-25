@@ -11,10 +11,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.data.redis.core.ReactiveStringRedisTemplate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.server.ResponseStatusException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
@@ -51,10 +53,18 @@ class ItemServiceImplTest {
 
     @BeforeEach
     void setUp() {
+        ItemCacheService itemCacheService = new ItemCacheService(
+                mock(ReactiveStringRedisTemplate.class),
+                new ObjectMapper(),
+                false,
+                "mymarket:test"
+        );
+
         itemService = new ItemServiceImpl(
                 itemRepository,
                 cartItemRepository,
                 imageValidationService,
+                itemCacheService,
                 DataSize.ofMegabytes(5)
         );
     }

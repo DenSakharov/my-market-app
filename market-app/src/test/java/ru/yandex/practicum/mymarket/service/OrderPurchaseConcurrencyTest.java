@@ -6,20 +6,27 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.reactive.function.client.WebClient;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.Item;
+import ru.yandex.practicum.mymarket.payment.dto.PaymentResponse;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderRepository;
 import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
 
+import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
@@ -46,9 +53,19 @@ class OrderPurchaseConcurrencyTest {
     @Autowired
     private OrderItemRepository orderItemRepository;
 
+    @MockitoBean
+    private PaymentClientService paymentClientService;
+
     @Test
     void simultaneousPurchases_shouldCreateExactlyOneOrder() {
         // Arrange
+        when(paymentClientService.makePayment(any(BigDecimal.class)))
+                .thenReturn(Mono.just(
+                        new PaymentResponse()
+                                .success(true)
+                                .balance(BigDecimal.valueOf(10000))
+                ));
+
         Item item = itemRepository.save(
                 new Item("Тестовый товар", "Описание",
                         null, null, 100L)
@@ -93,6 +110,8 @@ class OrderPurchaseConcurrencyTest {
         assertThat(orderItems).hasSize(1);
         assertThat(orderItems.getFirst().getCount())
                 .isEqualTo(2);
+        verify(paymentClientService, times(1))
+                .makePayment(BigDecimal.valueOf(200));
     }
 
     private Mono<Integer> buy(WebClient client) {

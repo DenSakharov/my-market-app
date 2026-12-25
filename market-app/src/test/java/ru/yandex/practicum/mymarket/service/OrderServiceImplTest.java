@@ -2,10 +2,13 @@ package ru.yandex.practicum.mymarket.service;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
@@ -70,10 +73,10 @@ public class OrderServiceImplTest {
         when(cartItemRepository.findAllForUpdate())
                 .thenReturn(Flux.fromIterable(cartItems));
 
-        when(itemService.findById(item1.getId()))
+        when(itemService.findFreshById(item1.getId()))
                 .thenReturn(Mono.just(item1));
 
-        when(itemService.findById(item2.getId()))
+        when(itemService.findFreshById(item2.getId()))
                 .thenReturn(Mono.just(item2));
 
         long expectedTotalSum =
@@ -289,5 +292,52 @@ public class OrderServiceImplTest {
                                                         .isEqualTo(NOT_FOUND)
                                 ))
                 .verify();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = HttpStatus.class,
+            names = {"CONFLICT", "SERVICE_UNAVAILABLE"}
+    )
+    void buy_shouldPreserveCartWhenPaymentFails(HttpStatus status) {
+        var item = testData.createItem(1L);
+        var cartItem = mock(CartItem.class);
+
+        when(cartItem.getItemId()).thenReturn(item.getId());
+        when(cartItem.getCount()).thenReturn(2);
+
+        when(cartItemRepository.findAllForUpdate())
+                .thenReturn(Flux.just(cartItem));
+
+        when(itemService.findFreshById(item.getId()))
+                .thenReturn(Mono.just(item));
+
+        var amount = BigDecimal.valueOf(item.getPrice() * 2L);
+
+        when(paymentClientService.makePayment(amount))
+                .thenReturn(Mono.error(
+                        new ResponseStatusException(status)
+                ));
+
+        StepVerifier.create(orderService.buy())
+                .expectErrorSatisfies(error ->
+                        assertThat(error)
+                                .isInstanceOfSatisfying(
+                                        ResponseStatusException.class,
+                                        exception -> assertThat(
+                                                exception.getStatusCode()
+                                        ).isEqualTo(status)
+                                ))
+                .verify();
+
+        verify(paymentClientService).makePayment(amount);
+
+        verifyNoInteractions(
+                orderRepository,
+                orderItemRepository
+        );
+
+        verify(cartItemRepository, never())
+                .deleteAll(anyList());
     }
 }
