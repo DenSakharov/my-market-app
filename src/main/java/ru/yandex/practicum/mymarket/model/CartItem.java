@@ -1,27 +1,23 @@
 package ru.yandex.practicum.mymarket.model;
 
-import jakarta.persistence.*;
+import org.springframework.data.annotation.Id;
+import org.springframework.data.relational.core.mapping.Table;
 
-@Entity
-@Table(name = "cart_items")
+@Table("cart_items")
 public class CartItem {
 
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @OneToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "item_id", nullable = false, unique = true)
-    private Item item;
+    private Long itemId;
 
-    @Column(nullable = false)
     private int count;
 
     protected CartItem() {
     }
 
-    public CartItem(Item item) {
-        this.item = item;
+    public CartItem(Long itemId) {
+        this.itemId = itemId;
         this.count = 1;
     }
 
@@ -29,8 +25,8 @@ public class CartItem {
         return id;
     }
 
-    public Item getItem() {
-        return item;
+    public Long getItemId() {
+        return itemId;
     }
 
     public int getCount() {

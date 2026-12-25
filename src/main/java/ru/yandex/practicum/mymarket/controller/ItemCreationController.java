@@ -7,6 +7,7 @@ import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PostMapping;
+import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.dto.CreateItemRequest;
 import ru.yandex.practicum.mymarket.service.ItemService;
 
@@ -28,27 +29,23 @@ public class ItemCreationController {
     }
 
     @PostMapping("/items/new")
-    public String createItem(
+    public Mono<String> createItem(
             @Valid @ModelAttribute(FORM_ATTRIBUTE) CreateItemRequest request,
             BindingResult bindingResult
     ) {
-        if (request.getImage() == null || request.getImage().isEmpty()) {
+        if (request.getImage() == null) {
             bindingResult.rejectValue("image", "required", "Выберите изображение");
         }
 
         if (bindingResult.hasErrors()) {
-            return FORM_VIEW;
+            return Mono.just(FORM_VIEW);
         }
 
-        try {
-            itemService.createItem(request);
-        } catch (IllegalArgumentException e) {
-            bindingResult.rejectValue(
-                    "image", "invalid", e.getMessage()
-            );
-            return FORM_VIEW;
-        }
-
-        return "redirect:/items";
+        return itemService.createItem(request)
+                .thenReturn("redirect:/items")
+                .onErrorResume(IllegalArgumentException.class, e -> {
+                    bindingResult.rejectValue("image", "invalid", e.getMessage());
+                    return Mono.just(FORM_VIEW);
+        });
     }
 }

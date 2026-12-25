@@ -1,6 +1,6 @@
 # MyMarket — витрина интернет-магазина
 
-Учебное веб-приложение, разработанное в рамках пятого спринта курса Java-разработки Яндекс Практикума.
+Учебное веб-приложение, разработанное в рамках курса Java-разработки Яндекс Практикума. В шестом спринте приложение переведено с Spring MVC и JPA на Spring WebFlux и Spring Data R2DBC с сохранением функциональности.
 
 ## Функциональность
 
@@ -12,7 +12,9 @@
 
 ## Технологии
 
-Java 21, Spring Boot 3.4.12, Spring MVC, Thymeleaf, Spring Data JPA, Hibernate, H2, PostgreSQL, Flyway, Maven, Docker, JUnit 5, Mockito, MockMvc, Testcontainers.
+Java 21, Spring Boot 3.4.12, Spring WebFlux, Project Reactor, Reactor Netty, Thymeleaf, Spring Data R2DBC, H2, PostgreSQL, Flyway, Maven, Docker, JUnit 5, Mockito, StepVerifier, WebTestClient, Testcontainers.
+
+Приложение использует реактивный доступ к БД через R2DBC. JDBC-драйверы используются для выполнения миграций Flyway при запуске.
 
 ## Требования для запуска
 
@@ -41,19 +43,33 @@ mvn clean verify
 java -jar target/my-market-app-0.0.1-SNAPSHOT.jar
 ```
 
-Убедитесь, что Maven использует Java 21. Приложение доступно по адресу <http://localhost:8080/>. JAR содержит встроенный сервер Tomcat.
+Убедитесь, что Maven использует Java 21. Приложение доступно по адресу <http://localhost:8080/>. JAR содержит встроенный сервер Reactor Netty.
 
-## Запуск в Docker
+## Запуск через Docker Compose
 
-Соберите JAR (если он ещё не собран), затем создайте образ и запустите контейнер:
+Docker Compose запускает приложение с профилем `prod` и PostgreSQL 16. Перед созданием образа необходимо собрать JAR:
 
 ```bash
 mvn clean verify
-docker build -t my-market-app .
-docker run --rm --name my-market-app -p 8080:8080 my-market-app
+docker compose up -d --build
 ```
 
-Откройте <http://localhost:8080/>. В контейнере по умолчанию используется профиль `dev` с H2. Для остановки нажмите `Ctrl+C` в терминале запуска или выполните в другом терминале `docker stop my-market-app`.
+Откройте <http://localhost:8080/>. Приложение подключается к PostgreSQL по R2DBC, а Flyway автоматически применяет миграции через JDBC.
+
+Проверить состояние контейнеров и посмотреть логи приложения:
+
+```bash
+docker compose ps
+docker compose logs app
+```
+
+Для остановки приложения и базы данных:
+
+```bash
+docker compose down
+```
+
+Данные PostgreSQL сохраняются в именованном томе `postgres_data` между запусками. При использовании `docker compose down -v` том и его данные будут удалены.
 
 ## Локальный запуск с PostgreSQL
 
@@ -67,13 +83,14 @@ docker compose up -d --wait postgres
 
 ```bash
 SPRING_PROFILES_ACTIVE=prod \
+DB_R2DBC_URL=r2dbc:postgresql://localhost:5432/market \
 DB_URL=jdbc:postgresql://localhost:5432/market \
 DB_USERNAME=market \
 DB_PASSWORD=market \
 java -jar target/my-market-app-0.0.1-SNAPSHOT.jar
 ```
 
-Параметры соответствуют локальной конфигурации Docker Compose. Для других окружений необходимо указать собственные настройки подключения и учётные данные. Flyway применяет миграции автоматически при запуске приложения.
+Параметр `DB_R2DBC_URL` используется приложением для доступа к БД, а `DB_URL` — Flyway для миграций. Учётные данные соответствуют локальной конфигурации Docker Compose и предназначены для разработки. Для других окружений необходимо указать собственные настройки подключения и учётные данные. Flyway применяет миграции автоматически при запуске приложения.
 
 Для остановки PostgreSQL:
 
@@ -94,7 +111,7 @@ docker compose down
 | `/orders` | История заказов |
 | `/orders/{id}` | Детали заказа |
 
-Если каталог пуст, добавьте товар через страницу `/items/new`: заполните название, описание, цену и загрузите изображение. Затем добавьте товар в корзину и оформите покупку. Реальная оплата не предусмотрена.
+Если каталог пуст, добавьте товар через страницу `/items/new`: заполните название, описание, цену и загрузите изображение. Затем добавьте товар в корзину и оформите покупку. Поддерживаются изображения JPEG, PNG, GIF и BMP размером до 5 МБ. Реальная оплата не предусмотрена.
 
 ## Тестирование
 
@@ -104,4 +121,4 @@ docker compose down
 mvn clean test
 ```
 
-В проекте используются unit-тесты сервисов, тесты MVC-контроллеров, репозиториев и интеграционные тесты с PostgreSQL через Testcontainers. CI на GitHub Actions выполняет сборку и тестирование на Java 21.
+В проекте используются unit-тесты сервисов с Mockito и StepVerifier, тесты WebFlux-контроллеров с WebTestClient, тесты R2DBC-репозиториев и интеграционные тесты с PostgreSQL через Testcontainers. CI на GitHub Actions выполняет сборку и тестирование на Java 21.

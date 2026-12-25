@@ -15,5 +15,19 @@ services:
       timeout: 5s
       retries: 10
 
+  app:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      SPRING_PROFILES_ACTIVE: prod
+      DB_R2DBC_URL: r2dbc:postgresql://postgres:5432/market
+      DB_URL: jdbc:postgresql://postgres:5432/market
+      DB_USERNAME: market
+      DB_PASSWORD: market
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   postgres_data:

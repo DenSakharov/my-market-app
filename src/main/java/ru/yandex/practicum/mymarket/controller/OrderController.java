@@ -6,6 +6,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.service.OrderService;
 
 @Controller
@@ -18,29 +19,35 @@ public class OrderController {
     }
 
     @GetMapping("/orders")
-    public String getOrders(Model model) {
-        var orderDtos = orderService.findAll();
-        model.addAttribute("orders", orderDtos);
+    public Mono<String> getOrders(Model model) {
+        return orderService.findAll()
+                .collectList()
+                .map(orderDtos -> {
+                    model.addAttribute("orders", orderDtos);
 
-        return "orders";
+                    return "orders";
+                });
     }
 
     @GetMapping("/orders/{id}")
-    public String getOrder(
+    public Mono<String> getOrder(
             @PathVariable("id") Long id,
             @RequestParam(defaultValue = "false") boolean newOrder,
             Model model
     ) {
-        model.addAttribute("order", orderService.findById(id));
-        model.addAttribute("newOrder", newOrder);
+        return orderService.findById(id)
+                .map(orderDto -> {
+                    model.addAttribute("order", orderDto);
+                    model.addAttribute("newOrder", newOrder);
 
-        return "order";
+                    return "order";
+                });
     }
 
     @PostMapping("/buy")
-    public String buyOrder() {
-        var orderId = orderService.buy();
-
-        return "redirect:/orders/" + orderId + "?newOrder=true";
+    public Mono<String> buyOrder() {
+        return orderService.buy()
+                .map(orderId ->
+                        "redirect:/orders/" + orderId + "?newOrder=true");
     }
 }

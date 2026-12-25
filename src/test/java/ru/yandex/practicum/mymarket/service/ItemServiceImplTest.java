@@ -1,36 +1,35 @@
 package ru.yandex.practicum.mymarket.service;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.multipart.MultipartFile;
+import org.springframework.http.codec.multipart.FilePart;
+import org.springframework.util.unit.DataSize;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.dto.CreateItemRequest;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.ItemSort;
+import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import java.io.IOException;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
+import static org.mockito.AdditionalMatchers.aryEq;
+import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class ItemServiceImplTest {
@@ -42,14 +41,27 @@ class ItemServiceImplTest {
     @Mock
     private ItemRepository itemRepository;
 
-    @InjectMocks
-    private ItemServiceImpl itemService;
+    @Mock
+    private CartItemRepository cartItemRepository;
 
     @Mock
     private ImageValidationService imageValidationService;
 
+    private ItemServiceImpl itemService;
+
+    @BeforeEach
+    void setUp() {
+        itemService = new ItemServiceImpl(
+                itemRepository,
+                cartItemRepository,
+                imageValidationService,
+                DataSize.ofMegabytes(5)
+        );
+    }
+
     @Test
     void createItem_shouldTrimTextAndSaveImageMetadata() {
+        // Arrange
         CreateItemRequest request = testData.createRequest();
 
         String title = request.getTitle();
@@ -61,12 +73,21 @@ class ItemServiceImplTest {
         request.setDescription("  " + description + "  ");
         request.setImage(testData.createImage(imageBytes));
 
-        when(imageValidationService.validateImage(request.getImage()))
+        when(imageValidationService.validateImage(any(byte[].class)))
                 .thenReturn(TestDataFactory.IMAGE_CONTENT_TYPE);
 
-        itemService.createItem(request);
+        when(itemRepository.save(any(Item.class)))
+                .thenAnswer(invocation ->
+                        Mono.just(invocation.<Item>getArgument(0)));
 
-        ArgumentCaptor<Item> itemCaptor = ArgumentCaptor.forClass(Item.class);
+        // Act
+        StepVerifier.create(itemService.createItem(request))
+                .verifyComplete();
+
+        // Assert
+        ArgumentCaptor<Item> itemCaptor =
+                ArgumentCaptor.forClass(Item.class);
+
         verify(itemRepository).save(itemCaptor.capture());
 
         Item savedItem = itemCaptor.getValue();
@@ -74,82 +95,106 @@ class ItemServiceImplTest {
         assertThat(savedItem.getTitle()).isEqualTo(title);
         assertThat(savedItem.getDescription()).isEqualTo(description);
         assertThat(savedItem.getImage()).containsExactly(imageBytes);
+
         assertThat(savedItem.getImageContentType())
                 .isEqualTo(TestDataFactory.IMAGE_CONTENT_TYPE);
+
         assertThat(savedItem.getPrice()).isEqualTo(price);
+
+        verify(imageValidationService).validateImage(aryEq(imageBytes));
     }
 
     @Test
     void createItem_shouldRejectMissingImage() {
+        // Arrange
         CreateItemRequest request = testData.createRequest();
 
-        when(imageValidationService.validateImage(null))
-                .thenThrow(IllegalArgumentException.class);
-
-        assertThatThrownBy(() -> itemService.createItem(request))
-                .isInstanceOf(IllegalArgumentException.class);
+        // Act & Assert
+        StepVerifier.create(
+                        Mono.defer(() -> itemService.createItem(request)))
+                .expectError(IllegalArgumentException.class)
+                .verify();
 
         verifyNoInteractions(itemRepository);
     }
 
     @Test
     void createItem_shouldRejectEmptyImage() {
+        // Arrange
         CreateItemRequest request = testData.createRequest();
         request.setImage(testData.createImage(new byte[0]));
 
-        when(imageValidationService.validateImage(request.getImage()))
+        when(imageValidationService.validateImage(any(byte[].class)))
                 .thenThrow(IllegalArgumentException.class);
 
-        assertThatThrownBy(() -> itemService.createItem(request))
-                .isInstanceOf(IllegalArgumentException.class);
+        // Act & Assert
+        StepVerifier.create(itemService.createItem(request))
+                .expectError(IllegalArgumentException.class)
+                .verify();
 
         verifyNoInteractions(itemRepository);
     }
 
     @Test
-    void createItem_shouldWrapIOExceptionWhenReadingImage() throws IOException {
+    void createItem_shouldPropagateErrorWhenReadingImage() {
+        // Arrange
         CreateItemRequest request = testData.createRequest();
-        MultipartFile image = mock(MultipartFile.class);
+
+        FilePart image = mock(FilePart.class);
+
         IOException ioException = new IOException("Ошибка чтения");
 
-        when(imageValidationService.validateImage(image))
-                .thenReturn("image/png");
-
-        when(image.getBytes()).thenThrow(ioException);
+        when(image.content())
+                .thenReturn(Flux.error(ioException));
 
         request.setImage(image);
 
-        assertThatThrownBy(() -> itemService.createItem(request))
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessage("Не удалось прочитать изображение")
-                .hasCause(ioException);
+        // Act & Assert
+        StepVerifier.create(itemService.createItem(request))
+                .expectErrorSatisfies(error ->
+                        assertThat(error).isSameAs(ioException))
+                .verify();
 
-        verifyNoInteractions(itemRepository);
+        verifyNoInteractions(
+                itemRepository,
+                imageValidationService
+        );
     }
 
     @Test
     void findById_shouldReturnItemWhenItExists() {
-        Item item = testData.createItem();
+        // Arrange
+        Item item = testData.createItem(ITEM_ID);
 
         when(itemRepository.findById(ITEM_ID))
-                .thenReturn(Optional.of(item));
+                .thenReturn(Mono.just(item));
 
-        assertThat(itemService.findById(ITEM_ID)).isSameAs(item);
+        // Act & Assert
+        StepVerifier.create(itemService.findById(ITEM_ID))
+                .assertNext(result ->
+                        assertThat(result).isSameAs(item))
+                .verifyComplete();
 
         verify(itemRepository).findById(ITEM_ID);
     }
 
     @Test
     void findById_shouldThrowNotFoundWhenItemDoesNotExist() {
+        // Arrange
         when(itemRepository.findById(ITEM_ID))
-                .thenReturn(Optional.empty());
+                .thenReturn(Mono.empty());
 
-        assertThatThrownBy(() -> itemService.findById(ITEM_ID))
-                .isInstanceOfSatisfying(
-                        ResponseStatusException.class,
-                        exception -> assertThat(exception.getStatusCode())
-                                .isEqualTo(HttpStatus.NOT_FOUND)
-                );
+        // Act & Assert
+        StepVerifier.create(itemService.findById(ITEM_ID))
+                .expectErrorSatisfies(error ->
+                        assertThat(error)
+                                .isInstanceOfSatisfying(
+                                        ResponseStatusException.class,
+                                        exception ->
+                                                assertThat(exception.getStatusCode())
+                                                        .isEqualTo(HttpStatus.NOT_FOUND)
+                                ))
+                .verify();
 
         verify(itemRepository).findById(ITEM_ID);
     }
@@ -157,24 +202,45 @@ class ItemServiceImplTest {
     @ParameterizedTest
     @EnumSource(ItemSort.class)
     void findItems_shouldApplyPaginationAndRequestedSort(ItemSort itemSort) {
+        // Arrange
         String search = "товар";
         int pageNumber = 2;
         int pageSize = 5;
 
-        when(itemRepository.search(eq(search), any(Pageable.class)))
-                .thenReturn(Page.empty());
+        when(itemRepository.findItems(eq(search), any(Pageable.class)))
+                .thenAnswer(invocation ->
+                        Mono.just(Page.<Item>empty(
+                                invocation.getArgument(1)
+                        )));
 
-        itemService.findItems(search, itemSort, pageNumber, pageSize);
+        // Act
+        StepVerifier.create(
+                        itemService.findItems(
+                                search,
+                                itemSort,
+                                pageNumber,
+                                pageSize
+                        ))
+                .assertNext(result -> {
+                    assertThat(result.getContent()).isEmpty();
+                    assertThat(result.getTotalElements()).isZero();
+                })
+                .verifyComplete();
 
+        // Assert
         ArgumentCaptor<Pageable> pageableCaptor =
                 ArgumentCaptor.forClass(Pageable.class);
 
-        verify(itemRepository).search(eq(search), pageableCaptor.capture());
+        verify(itemRepository)
+                .findItems(eq(search), pageableCaptor.capture());
 
         Pageable pageable = pageableCaptor.getValue();
 
-        assertThat(pageable.getPageNumber()).isEqualTo(pageNumber - 1);
-        assertThat(pageable.getPageSize()).isEqualTo(pageSize);
+        assertThat(pageable.getPageNumber())
+                .isEqualTo(pageNumber - 1);
+
+        assertThat(pageable.getPageSize())
+                .isEqualTo(pageSize);
 
         Sort expectedSort = switch (itemSort) {
             case ALPHA -> Sort.by("title").ascending();

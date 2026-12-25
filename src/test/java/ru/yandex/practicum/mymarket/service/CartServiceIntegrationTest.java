@@ -8,6 +8,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.CartItem;
@@ -16,7 +17,6 @@ import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -40,10 +40,10 @@ class CartServiceIntegrationTest {
     @AfterEach
     void tearDown() {
         if (itemId != null) {
-            cartItemRepository.findByItem_Id(itemId)
-                    .ifPresent(cartItemRepository::delete);
-
-            itemRepository.deleteById(itemId);
+            cartItemRepository.findByItemId(itemId)
+                    .flatMap(cartItemRepository::delete)
+                    .then(itemRepository.deleteById(itemId))
+                    .block();
         }
     }
 
@@ -53,16 +53,19 @@ class CartServiceIntegrationTest {
         itemId = createItem();
 
         // Act
-        cartService.updateCart(itemId, CartAction.PLUS);
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.PLUS))
+                .verifyComplete();
 
         // Assert
-        CartItem cartItem = cartItemRepository
-                .findByItem_Id(itemId)
-                .orElseThrow();
-
-        assertThat(cartItem.getId()).isNotNull();
-        assertThat(cartItem.getCount()).isEqualTo(1);
-        assertThat(cartItem.getItem().getId()).isEqualTo(itemId);
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .assertNext(cartItem -> {
+                    assertThat(cartItem.getId()).isNotNull();
+                    assertThat(cartItem.getCount()).isEqualTo(1);
+                    assertThat(cartItem.getItemId()).isEqualTo(itemId);
+                })
+                .verifyComplete();
     }
 
     @Test
@@ -71,80 +74,110 @@ class CartServiceIntegrationTest {
         itemId = createItem();
 
         var expectedCartItemId = cartItemRepository
-                .saveAndFlush(new CartItem(itemRepository.getReferenceById(itemId)))
+                .save(new CartItem(itemId))
+                .block()
                 .getId();
 
         // Act
-        cartService.updateCart(itemId, CartAction.PLUS);
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.PLUS))
+                .verifyComplete();
 
         // Assert
-        CartItem cartItem = cartItemRepository
-                .findByItem_Id(itemId)
-                .orElseThrow();
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .assertNext(cartItem -> {
+                    assertThat(cartItem.getId())
+                            .isNotNull()
+                            .isEqualTo(expectedCartItemId);
 
-        assertThat(cartItem.getId()).isNotNull().isEqualTo(expectedCartItemId);
-        assertThat(cartItem.getCount()).isEqualTo(2);
-        assertThat(cartItem.getItem().getId()).isEqualTo(itemId);
+                    assertThat(cartItem.getCount()).isEqualTo(2);
+                    assertThat(cartItem.getItemId()).isEqualTo(itemId);
+                })
+                .verifyComplete();
     }
 
     @Test
     void updateCart_shouldPersistDecrement() {
         // Arrange
         itemId = createItem();
-        var expectedCartItem = new CartItem(itemRepository.getReferenceById(itemId));
+
+        var expectedCartItem = new CartItem(itemId);
         expectedCartItem.increment();
         expectedCartItem.increment();
 
-        var expectedCartItemId = cartItemRepository.saveAndFlush(expectedCartItem).getId();
+        var expectedCartItemId = cartItemRepository
+                .save(expectedCartItem)
+                .block()
+                .getId();
 
         // Act
-        cartService.updateCart(itemId, CartAction.MINUS);
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.MINUS))
+                .verifyComplete();
 
         // Assert
-        CartItem cartItem = cartItemRepository
-                .findByItem_Id(itemId)
-                .orElseThrow();
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .assertNext(cartItem -> {
+                    assertThat(cartItem.getId())
+                            .isEqualTo(expectedCartItemId);
 
-        assertThat(cartItem.getId()).isEqualTo(expectedCartItemId);
-        assertThat(cartItem.getCount()).isEqualTo(2);
-        assertThat(cartItem.getItem().getId()).isEqualTo(itemId);
+                    assertThat(cartItem.getCount()).isEqualTo(2);
+                    assertThat(cartItem.getItemId()).isEqualTo(itemId);
+                })
+                .verifyComplete();
     }
 
     @Test
     void updateCart_shouldRemoveLastItem() {
         // Arrange
         itemId = createItem();
-        var expectedCartItem = new CartItem(itemRepository.getReferenceById(itemId));
-        cartItemRepository.saveAndFlush(expectedCartItem);
+
+        cartItemRepository.save(new CartItem(itemId))
+                .block();
 
         // Act
-        cartService.updateCart(itemId, CartAction.MINUS);
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.MINUS))
+                .verifyComplete();
 
         // Assert
-        assertThat(cartItemRepository.findByItem_Id(itemId))
-                .isEmpty();
-        assertThat(itemRepository.existsById(itemId))
-                .isTrue();
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .verifyComplete();
+
+        StepVerifier.create(
+                        itemRepository.existsById(itemId))
+                .expectNext(true)
+                .verifyComplete();
     }
 
     @Test
     void updateCart_shouldDeleteItemRegardlessOfCount() {
         // Arrange
         itemId = createItem();
-        var expectedCartItem = new CartItem(itemRepository.getReferenceById(itemId));
+
+        var expectedCartItem = new CartItem(itemId);
         expectedCartItem.increment();
         expectedCartItem.increment();
 
-        cartItemRepository.saveAndFlush(expectedCartItem);
+        cartItemRepository.save(expectedCartItem).block();
 
         // Act
-        cartService.updateCart(itemId, CartAction.DELETE);
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.DELETE))
+                .verifyComplete();
 
         // Assert
-        assertThat(cartItemRepository.findByItem_Id(itemId))
-                .isEmpty();
-        assertThat(itemRepository.existsById(itemId))
-                .isTrue();
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .verifyComplete();
+
+        StepVerifier.create(
+                        itemRepository.existsById(itemId))
+                .expectNext(true)
+                .verifyComplete();
     }
 
     @Test
@@ -153,14 +186,19 @@ class CartServiceIntegrationTest {
         itemId = createItem();
 
         // Act
-        cartService.updateCart(itemId, CartAction.MINUS);
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.MINUS))
+                .verifyComplete();
 
         // Assert
-        assertThat(cartItemRepository.findByItem_Id(itemId))
-                .isEmpty();
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .verifyComplete();
 
-        assertThat(itemRepository.existsById(itemId))
-                .isTrue();
+        StepVerifier.create(
+                        itemRepository.existsById(itemId))
+                .expectNext(true)
+                .verifyComplete();
     }
 
     @Test
@@ -169,14 +207,19 @@ class CartServiceIntegrationTest {
         itemId = createItem();
 
         // Act
-        cartService.updateCart(itemId, CartAction.DELETE);
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.DELETE))
+                .verifyComplete();
 
         // Assert
-        assertThat(cartItemRepository.findByItem_Id(itemId))
-                .isEmpty();
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .verifyComplete();
 
-        assertThat(itemRepository.existsById(itemId))
-                .isTrue();
+        StepVerifier.create(
+                        itemRepository.existsById(itemId))
+                .expectNext(true)
+                .verifyComplete();
     }
 
     @Test
@@ -185,21 +228,27 @@ class CartServiceIntegrationTest {
         Long itemId = Long.MAX_VALUE;
 
         // Act & Assert
-        assertThatThrownBy(() ->
-                cartService.updateCart(itemId, CartAction.PLUS))
-                .isInstanceOfSatisfying(
-                        ResponseStatusException.class,
-                        exception -> assertThat(exception.getStatusCode())
-                                .isEqualTo(HttpStatus.NOT_FOUND)
-                );
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.PLUS))
+                .expectErrorSatisfies(error ->
+                        assertThat(error)
+                                .isInstanceOfSatisfying(
+                                        ResponseStatusException.class,
+                                        exception ->
+                                                assertThat(exception.getStatusCode())
+                                                        .isEqualTo(HttpStatus.NOT_FOUND)
+                                ))
+                .verify();
 
-        assertThat(cartItemRepository.findByItem_Id(itemId))
-                .isEmpty();
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .verifyComplete();
     }
 
     private Long createItem() {
         return itemRepository
-                .saveAndFlush(testData.createItem())
+                .save(testData.createItem())
+                .block()
                 .getId();
     }
 }

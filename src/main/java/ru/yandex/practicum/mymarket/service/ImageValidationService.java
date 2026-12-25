@@ -1,9 +1,9 @@
 package ru.yandex.practicum.mymarket.service;
 
 import org.springframework.stereotype.Service;
-import org.springframework.web.multipart.MultipartFile;
 
 import javax.imageio.ImageIO;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.Set;
@@ -13,14 +13,14 @@ public class ImageValidationService {
     private static final Set<String> SUPPORTED_FORMATS =
             Set.of("jpeg", "png", "gif", "bmp");
 
-    public String validateImage(MultipartFile file) {
-        if (file == null || file.isEmpty()) {
+    public String validateImage(byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
             throw new IllegalArgumentException(
                     "Выберите файл изображения"
             );
         }
 
-        try (var input = file.getInputStream()) {
+        try (var input = new ByteArrayInputStream(bytes)) {
             var image = ImageIO.read(input);
 
             if (image == null) {
@@ -29,7 +29,7 @@ public class ImageValidationService {
                 );
             }
 
-            String format = getImageFormat(file);
+            String format = getImageFormat(bytes);
 
             if (format == null || !SUPPORTED_FORMATS.contains(format)) {
                 throw new IllegalArgumentException(
@@ -46,8 +46,8 @@ public class ImageValidationService {
         }
     }
 
-    private String getImageFormat(MultipartFile file) throws IOException {
-        try (var stream = file.getInputStream();
+    private String getImageFormat(byte[] bytes) throws IOException {
+        try (var stream = new ByteArrayInputStream(bytes);
              var input = ImageIO.createImageInputStream(stream)) {
 
             if (input == null) {
