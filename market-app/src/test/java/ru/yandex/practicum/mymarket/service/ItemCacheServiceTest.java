@@ -11,9 +11,11 @@ import org.springframework.data.redis.core.ReactiveValueOperations;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.model.Item;
+import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -140,5 +142,37 @@ class ItemCacheServiceTest {
                 eq(VERSION_KEY),
                 anyString(),
                 eq(Duration.ofDays(1)));
+    }
+
+    @Test
+    void getPage_shouldReturnCachedPageWithoutLoadingFromDatabase()
+            throws Exception {
+        var page = new ItemCacheService.CachedPage(List.of(), 0L);
+
+        var key = "mymarket:test:page:initial:NO:1:5:";
+
+        when(operations.get("mymarket:test:catalog:version"))
+                .thenReturn(Mono.empty());
+
+        when(operations.get(key))
+                .thenReturn(Mono.just(
+                        objectMapper.writeValueAsString(page)
+                ));
+
+        StepVerifier.create(
+                        cacheService.getPage(
+                                "",
+                                ItemSort.NO,
+                                1,
+                                5,
+                                () -> Mono.error(new AssertionError(
+                                        "Database must not be accessed on cache hit"
+                                ))
+                        )
+                )
+                .expectNext(page)
+                .verifyComplete();
+
+        verify(operations).get(key);
     }
 }

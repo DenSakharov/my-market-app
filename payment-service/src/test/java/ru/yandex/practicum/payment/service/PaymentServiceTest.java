@@ -6,6 +6,9 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import reactor.test.StepVerifier;
 
 import java.math.BigDecimal;
@@ -90,6 +93,34 @@ class PaymentServiceTest {
 
         StepVerifier.create(paymentService.getBalance())
                 .expectNext(BigDecimal.valueOf(1000))
+                .verifyComplete();
+    }
+
+    @Test
+    void concurrentPayments_shouldNotOverdrawBalance() {
+        var amount = BigDecimal.valueOf(700);
+
+        StepVerifier.create(
+                        Flux.range(0, 2)
+                                .flatMap(i -> paymentService.makePayment(amount)
+                                        .subscribeOn(Schedulers.parallel())
+                                        .map(balance -> true)
+                                        .onErrorResume(
+                                                ResponseStatusException.class,
+                                                ex -> {
+                                                    assertThat(ex.getStatusCode())
+                                                            .isEqualTo(HttpStatus.CONFLICT);
+                                                    return Mono.just(false);
+                                                }
+                                        ))
+                                .collectList()
+                )
+                .assertNext(results -> assertThat(results)
+                        .containsExactlyInAnyOrder(true, false))
+                .verifyComplete();
+
+        StepVerifier.create(paymentService.getBalance())
+                .expectNext(BigDecimal.valueOf(300))
                 .verifyComplete();
     }
 }
