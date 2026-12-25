@@ -62,7 +62,7 @@ public class OrderServiceImplTest {
 
         var cartItems = List.of(cartItem1, cartItem2);
 
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllForUpdate())
                 .thenReturn(Flux.fromIterable(cartItems));
 
         when(itemService.findById(item1.getId()))
@@ -135,7 +135,7 @@ public class OrderServiceImplTest {
     @Test
     void buy_shouldThrowWhenCartIsEmpty() {
         // Arrange
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllForUpdate())
                 .thenReturn(Flux.empty());
 
         // Act & Assert

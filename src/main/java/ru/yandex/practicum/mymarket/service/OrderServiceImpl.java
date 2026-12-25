@@ -2,6 +2,7 @@ package ru.yandex.practicum.mymarket.service;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
@@ -56,9 +57,9 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Mono<Long> buy() {
-        return cartItemRepository.findAll()
+        return cartItemRepository.findAllForUpdate()
                 .switchIfEmpty(Mono.error(() ->
                         new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
