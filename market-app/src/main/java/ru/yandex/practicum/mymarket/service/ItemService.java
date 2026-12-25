@@ -21,4 +21,6 @@ public interface ItemService {
     Mono<ItemDto> findItemDtoById(Long id);
 
     Mono<Void> createItem(CreateItemRequest request);
+
+    Mono<Item> findFreshById(Long id);
 }

@@ -84,7 +84,7 @@ public class OrderServiceImpl implements OrderService {
             List<CartItem> cartItems) {
         return Flux.fromIterable(cartItems)
                 .concatMap(cartItem ->
-                        itemService.findById(cartItem.getItemId())
+                        itemService.findFreshById(cartItem.getItemId())
                                 .map(item -> Tuples.of(
                                         item,
                                         cartItem.getCount()

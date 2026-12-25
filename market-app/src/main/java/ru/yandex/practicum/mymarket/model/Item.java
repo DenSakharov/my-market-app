@@ -1,5 +1,7 @@
 package ru.yandex.practicum.mymarket.model;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.data.annotation.Id;
 import org.springframework.data.relational.core.mapping.Table;
 
@@ -48,5 +50,26 @@ public class Item {
 
     public long getPrice() {
         return price;
+    }
+
+    @JsonCreator
+    public static Item fromJson(
+            @JsonProperty("id") Long id,
+            @JsonProperty("title") String title,
+            @JsonProperty("description") String description,
+            @JsonProperty("image") byte[] image,
+            @JsonProperty("imageContentType") String imageContentType,
+            @JsonProperty("price") long price) {
+        Item item = new Item(
+                title,
+                description,
+                image,
+                imageContentType,
+                price
+        );
+
+        item.id = id;
+
+        return item;
     }
 }

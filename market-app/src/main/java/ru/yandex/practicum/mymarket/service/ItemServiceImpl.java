@@ -6,7 +6,6 @@ import org.springframework.data.domain.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Flux;
@@ -25,63 +24,106 @@ public class ItemServiceImpl implements ItemService {
     private final ItemRepository itemRepository;
     private final CartItemRepository cartItemRepository;
     private final ImageValidationService imageValidationService;
+    private final ItemCacheService itemCacheService;
     private final int maxImageSize;
 
     public ItemServiceImpl(
             ItemRepository itemRepository,
             CartItemRepository cartItemRepository,
             ImageValidationService imageValidationService,
+            ItemCacheService itemCacheService,
             @Value("${app.image.max-size}") DataSize maxImageSize) {
         this.itemRepository = itemRepository;
         this.cartItemRepository = cartItemRepository;
         this.imageValidationService = imageValidationService;
+        this.itemCacheService = itemCacheService;
         this.maxImageSize = Math.toIntExact(maxImageSize.toBytes());
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public Mono<Page<ItemDto>> findItems(String search, ItemSort sort, int pageNumber, int pageSize) {
+    public Mono<Page<ItemDto>> findItems(
+            String search,
+            ItemSort sort,
+            int pageNumber,
+            int pageSize) {
         Sort itemSort = switch (sort) {
             case ALPHA -> Sort.by("title").ascending();
             case PRICE -> Sort.by("price").ascending();
             case NO -> Sort.unsorted();
         };
 
-        Pageable pageable = PageRequest.of(pageNumber - 1, pageSize, itemSort);
+        Pageable pageable = PageRequest.of(
+                pageNumber - 1,
+                pageSize,
+                itemSort
+        );
 
-        return itemRepository.findItems(search, pageable)
-                .flatMap(page -> Flux.fromIterable(page.getContent())
-                        .concatMap(this::toItemDto)
-                        .collectList()
-                        .map(items -> new PageImpl<>(
-                                items,
-                                page.getPageable(),
-                                page.getTotalElements()
+        return itemCacheService.getPage(
+                        search,
+                        sort,
+                        pageNumber,
+                        pageSize,
+                        () -> itemRepository.findItems(search, pageable)
+                                .map(page ->
+                                        new ItemCacheService.CachedPage(
+                                                page.getContent()
+                                                        .stream()
+                                                        .map(this::toCatalogDto)
+                                                        .toList(),
+                                                page.getTotalElements()
+                                        ))
+                )
+                .flatMap(cachedPage ->
+                        Flux.fromIterable(cachedPage.items())
+                                .concatMap(item ->
+                                        getItemCount(item.id())
+                                                .map(count -> new ItemDto(
+                                                        item.id(),
+                                                        item.title(),
+                                                        item.description(),
+                                                        item.imgPath(),
+                                                        item.price(),
+                                                        count
+                                                )))
+                                .collectList()
+                                .map(items -> new PageImpl<>(
+                                        items,
+                                        pageable,
+                                        cachedPage.totalElements()
+                                )));
+    }
+
+    @Override
+    public Mono<Item> findById(Long id) {
+        return itemCacheService.getItem(
+                id,
+                () -> findFreshById(id)
+        );
+    }
+
+    @Override
+    public Mono<Item> findFreshById(Long id) {
+        return itemRepository.findById(id)
+                .switchIfEmpty(Mono.error(() ->
+                        new ResponseStatusException(
+                                HttpStatus.NOT_FOUND,
+                                "Товар не найден"
                         )));
     }
 
     @Override
-    @Transactional(readOnly = true)
-    public Mono<Item> findById(Long id) {
-        return itemRepository.findById(id)
-                .switchIfEmpty(Mono.error(() -> new ResponseStatusException(
-                        HttpStatus.NOT_FOUND, "Товар не найден"
-                )));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
     public Mono<ItemDto> findItemDtoById(Long id) {
         return findById(id)
                 .flatMap(this::toItemDto);
     }
 
     @Override
-    @Transactional
     public Mono<Void> createItem(CreateItemRequest request) {
         return readImage(request.getImage())
                 .flatMap(bytes -> Mono.fromCallable(() -> {
-                    String contentType = imageValidationService.validateImage(bytes);
+
+                    String contentType =
+                            imageValidationService.validateImage(bytes);
 
                     return new Item(
                             request.getTitle().trim(),
@@ -90,9 +132,10 @@ public class ItemServiceImpl implements ItemService {
                             contentType,
                             request.getPrice()
                     );
+
                 }).subscribeOn(Schedulers.boundedElastic()))
                 .flatMap(itemRepository::save)
-                .then();
+                .then(Mono.defer(itemCacheService::invalidatePages));
     }
 
     private Mono<ItemDto> toItemDto(Item item) {
@@ -133,5 +176,16 @@ public class ItemServiceImpl implements ItemService {
                 .switchIfEmpty(Mono.error(() ->
                         new IllegalArgumentException("Выберите файл изображения")
                 ));
+    }
+
+    private ItemDto toCatalogDto(Item item) {
+        return new ItemDto(
+                item.getId(),
+                item.getTitle(),
+                item.getDescription(),
+                "/items/" + item.getId() + "/image",
+                item.getPrice(),
+                0
+        );
     }
 }
