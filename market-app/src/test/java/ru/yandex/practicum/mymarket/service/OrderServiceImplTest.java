@@ -14,11 +14,13 @@ import ru.yandex.practicum.mymarket.dto.OrderDto;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.Order;
 import ru.yandex.practicum.mymarket.model.OrderItem;
+import ru.yandex.practicum.mymarket.payment.dto.PaymentResponse;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderRepository;
 import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
+import java.math.BigDecimal;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +46,9 @@ public class OrderServiceImplTest {
     @Mock ItemService itemService;
 
     @InjectMocks OrderServiceImpl orderService;
+
+    @Mock
+    private PaymentClientService paymentClientService;
 
     @Test
     void buy_shouldCreateOrderAndClearCart() {
@@ -90,6 +95,13 @@ public class OrderServiceImplTest {
 
         when(cartItemRepository.deleteAll(cartItems))
                 .thenReturn(Mono.empty());
+
+        when(paymentClientService.makePayment(any(BigDecimal.class)))
+                .thenReturn(Mono.just(
+                        new PaymentResponse()
+                                .success(true)
+                                .balance(BigDecimal.valueOf(10000))
+                ));
 
         // Act & Assert
         StepVerifier.create(orderService.buy())
