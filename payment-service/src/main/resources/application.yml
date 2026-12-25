@@ -1,0 +1,9 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: payment-service
+
+payment:
+  initial-balance: 100000
