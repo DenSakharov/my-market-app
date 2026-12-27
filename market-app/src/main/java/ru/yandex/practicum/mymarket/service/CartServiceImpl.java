@@ -2,6 +2,7 @@ package ru.yandex.practicum.mymarket.service;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
@@ -30,7 +31,7 @@ public class CartServiceImpl implements CartService {
     }
 
     @Override
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public Mono<Void> updateCart(Long itemId, CartAction action) {
         return cartItemRepository.lockCart()
                 .switchIfEmpty(Mono.error(
@@ -71,9 +72,17 @@ public class CartServiceImpl implements CartService {
     }
 
     private Mono<Void> incrementItem(Long itemId) {
-        return itemService.findById(itemId)
-                .then(cartItemRepository.incrementItem(itemId))
-                .then();
+        return cartItemRepository.incrementItem(itemId)
+                .flatMap(updated -> {
+                    if (updated == 1) {
+                        return Mono.<Void>empty();
+                    }
+
+                    return itemService.findFreshById(itemId)
+                            .flatMap(item -> cartItemRepository.save(
+                                    new CartItem(itemId)))
+                            .then();
+                });
     }
 
     private Mono<Void> decrementItem(Long itemId) {

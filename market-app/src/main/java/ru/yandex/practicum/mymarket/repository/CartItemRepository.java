@@ -28,10 +28,9 @@ public interface CartItemRepository
 
     @Modifying
     @Query("""
-            INSERT INTO cart_items (item_id, count)
-            VALUES (:itemId, 1)
-            ON CONFLICT (item_id)
-            DO UPDATE SET count = cart_items.count + 1
-            """)
+        UPDATE cart_items
+        SET count = count + 1
+        WHERE item_id = :itemId
+        """)
     Mono<Integer> incrementItem(Long itemId);
 }
