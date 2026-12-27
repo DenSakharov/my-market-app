@@ -1,6 +1,7 @@
 package ru.yandex.practicum.mymarket.service;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -12,6 +13,7 @@ import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.Item;
+import ru.yandex.practicum.mymarket.model.OrderStatus;
 import ru.yandex.practicum.mymarket.payment.dto.PaymentResponse;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
@@ -21,12 +23,11 @@ import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.when;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.*;
 
 @SpringBootTest(
         webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
@@ -59,7 +60,9 @@ class OrderPurchaseConcurrencyTest {
     @Test
     void simultaneousPurchases_shouldCreateExactlyOneOrder() {
         // Arrange
-        when(paymentClientService.makePayment(any(BigDecimal.class)))
+        when(paymentClientService.makePayment(
+                any(UUID.class),
+                any(BigDecimal.class)))
                 .thenReturn(Mono.just(
                         new PaymentResponse()
                                 .success(true)
@@ -93,7 +96,8 @@ class OrderPurchaseConcurrencyTest {
         assertThat(List.of(
                 statuses.getT1(),
                 statuses.getT2()
-        )).containsExactlyInAnyOrder(303, 400);
+        )).contains(303)
+                .allMatch(status -> status == 303 || status == 400);
 
         assertThat(orderRepository.count().block(TIMEOUT))
                 .isEqualTo(ordersBefore + 1);
@@ -110,8 +114,33 @@ class OrderPurchaseConcurrencyTest {
         assertThat(orderItems).hasSize(1);
         assertThat(orderItems.getFirst().getCount())
                 .isEqualTo(2);
-        verify(paymentClientService, times(1))
-                .makePayment(BigDecimal.valueOf(200));
+        var purchaseIdCaptor =
+                ArgumentCaptor.forClass(UUID.class);
+
+        var amountCaptor = ArgumentCaptor.forClass(BigDecimal.class);
+
+        verify(paymentClientService, atLeastOnce())
+                .makePayment(
+                        purchaseIdCaptor.capture(),
+                        amountCaptor.capture()
+                );
+
+        assertThat(amountCaptor.getAllValues())
+                .containsOnly(BigDecimal.valueOf(200));
+
+        assertThat(purchaseIdCaptor.getAllValues())
+                .doesNotContainNull()
+                .containsOnly(purchaseIdCaptor.getValue());
+
+        var order = orderRepository
+                .findAllByStatus(OrderStatus.COMPLETED)
+                .filter(o -> purchaseIdCaptor.getValue()
+                        .equals(o.getPurchaseId()))
+                .single()
+                .block(TIMEOUT);
+
+        assertThat(order).isNotNull();
+        assertThat(order.getTotalSum()).isEqualTo(200L);
     }
 
     private Mono<Integer> buy(WebClient client) {
