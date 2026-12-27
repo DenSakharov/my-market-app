@@ -5,6 +5,8 @@ import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -154,6 +156,32 @@ class PaymentClientServiceIntegrationTest {
                                         exception.getStatusCode())
                                         .isEqualTo(
                                                 HttpStatus.SERVICE_UNAVAILABLE)))
+                .verify();
+    }
+
+    @ParameterizedTest
+    @EnumSource(
+            value = HttpStatus.class,
+            names = {"BAD_REQUEST", "UNPROCESSABLE_ENTITY"}
+    )
+    void makePayment_shouldPreserveClientErrorStatus(HttpStatus status) {
+        // Arrange
+        server.createContext("/api/payments", exchange ->
+                respond(exchange, status.value(), """
+                    {"message": "Invalid payment request"}
+                    """));
+
+        // Act & Assert
+        StepVerifier.create(
+                        paymentClientService.makePayment(
+                                PURCHASE_ID,
+                                PAYMENT_AMOUNT))
+                .expectErrorSatisfies(error ->
+                        assertThat(error).isInstanceOfSatisfying(
+                                ResponseStatusException.class,
+                                exception -> assertThat(
+                                        exception.getStatusCode())
+                                        .isEqualTo(status)))
                 .verify();
     }
 

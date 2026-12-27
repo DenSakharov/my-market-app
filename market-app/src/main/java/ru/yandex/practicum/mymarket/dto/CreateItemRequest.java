@@ -2,7 +2,7 @@ package ru.yandex.practicum.mymarket.dto;
 
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
-import jakarta.validation.constraints.PositiveOrZero;
+import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.codec.multipart.FilePart;
 
@@ -19,7 +19,7 @@ public class CreateItemRequest {
     private FilePart image;
 
     @NotNull
-    @PositiveOrZero
+    @Positive
     private Long price;
 
     public String getTitle() {

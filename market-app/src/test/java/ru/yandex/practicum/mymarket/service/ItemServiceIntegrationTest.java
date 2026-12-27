@@ -1,10 +1,14 @@
 package ru.yandex.practicum.mymarket.service;
 
+import io.r2dbc.spi.R2dbcException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.test.context.ActiveProfiles;
@@ -163,6 +167,48 @@ class ItemServiceIntegrationTest {
         // Act & Assert
         StepVerifier.create(itemService.createItem(request))
                 .expectError(IllegalArgumentException.class)
+                .verify();
+
+        StepVerifier.create(itemRepository.findItems(
+                        createdTitle,
+                        PageRequest.of(0, 10)))
+                .assertNext(result ->
+                        assertThat(result.getContent()).isEmpty())
+                .verifyComplete();
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {0L, -100L})
+    void saveItem_shouldRejectNonPositivePrice(long price) {
+        // Arrange
+        createdTitle = uniqueTitle();
+
+        Item item = new Item(
+                createdTitle,
+                "Описание товара",
+                null,
+                null,
+                price
+        );
+
+        // Act & Assert
+        StepVerifier.create(itemRepository.save(item))
+                .expectErrorSatisfies(error -> {
+                    assertThat(error)
+                            .isInstanceOf(DataIntegrityViolationException.class);
+
+                    assertThat(error.getCause())
+                            .isInstanceOfSatisfying(
+                                    R2dbcException.class,
+                                    exception -> {
+                                        assertThat(exception.getSqlState())
+                                                .isEqualTo("23514");
+
+                                        assertThat(exception.getMessage())
+                                                .contains("chk_items_price_positive");
+                                    }
+                            );
+                })
                 .verify();
 
         StepVerifier.create(itemRepository.findItems(
