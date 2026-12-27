@@ -1,36 +1,58 @@
 package ru.yandex.practicum.mymarket.service;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.dto.CartDto;
 import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.CartItem;
+import ru.yandex.practicum.mymarket.model.OrderStatus;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
+import ru.yandex.practicum.mymarket.repository.OrderRepository;
 
 @Service
 public class CartServiceImpl implements CartService {
 
     private final CartItemRepository cartItemRepository;
     private final ItemService itemService;
+    private final OrderRepository orderRepository;
 
     public CartServiceImpl(
             CartItemRepository cartItemRepository,
-            ItemService itemService
+            ItemService itemService, OrderRepository orderRepository
     ) {
         this.cartItemRepository = cartItemRepository;
         this.itemService = itemService;
+        this.orderRepository = orderRepository;
     }
 
     @Override
     @Transactional
     public Mono<Void> updateCart(Long itemId, CartAction action) {
-        return switch (action) {
-            case PLUS -> incrementItem(itemId);
-            case MINUS -> decrementItem(itemId);
-            case DELETE -> deleteItem(itemId);
-        };
+        return cartItemRepository.lockCart()
+                .switchIfEmpty(Mono.error(
+                        new IllegalStateException("Cart lock is missing")
+                ))
+                .then(orderRepository
+                        .findFirstByStatus(OrderStatus.PENDING)
+                        .hasElement())
+                .flatMap(pending -> {
+                    if (pending) {
+                        return Mono.error(new ResponseStatusException(
+                                HttpStatus.CONFLICT,
+                                "Сначала завершите текущую покупку"
+                        ));
+                    }
+
+                    return switch (action) {
+                        case PLUS -> incrementItem(itemId);
+                        case MINUS -> decrementItem(itemId);
+                        case DELETE -> deleteItem(itemId);
+                    };
+                });
     }
 
     @Override
@@ -49,26 +71,20 @@ public class CartServiceImpl implements CartService {
     }
 
     private Mono<Void> incrementItem(Long itemId) {
-        return cartItemRepository.findByItemId(itemId)
-                .flatMap(cartItem -> {
-                    cartItem.increment();
-                    return cartItemRepository.save(cartItem);
-                })
-                .switchIfEmpty(Mono.defer(() ->
-                        itemService.findById(itemId)
-                                .flatMap(item -> cartItemRepository.save(new CartItem(itemId)))
-                ))
+        return itemService.findById(itemId)
+                .then(cartItemRepository.incrementItem(itemId))
                 .then();
     }
 
     private Mono<Void> decrementItem(Long itemId) {
-        return cartItemRepository.findByItemId(itemId)
+        return cartItemRepository.findByItemIdForUpdate(itemId)
                 .flatMap(cartItem -> {
                     if (cartItem.getCount() == 1) {
                         return cartItemRepository.delete(cartItem);
                     }
 
                     cartItem.decrement();
+
                     return cartItemRepository.save(cartItem).then();
                 });
     }
