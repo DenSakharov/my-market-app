@@ -29,6 +29,13 @@ services:
       - "127.0.0.1:8081:8081"
     environment:
       PAYMENT_INITIAL_BALANCE: 100000
+      DB_R2DBC_URL: r2dbc:postgresql://postgres:5432/market
+      DB_URL: jdbc:postgresql://postgres:5432/market
+      DB_USERNAME: market
+      DB_PASSWORD: market
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   app:
     build: ./market-app
