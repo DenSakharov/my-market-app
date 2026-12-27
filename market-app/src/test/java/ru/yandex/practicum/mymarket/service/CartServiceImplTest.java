@@ -8,6 +8,7 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.web.server.ResponseStatusException;
+import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.model.CartAction;
@@ -21,8 +22,7 @@ import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
-import static org.springframework.http.HttpStatus.CONFLICT;
-import static org.springframework.http.HttpStatus.NOT_FOUND;
+import static org.springframework.http.HttpStatus.*;
 
 @ExtendWith(MockitoExtension.class)
 class CartServiceImplTest {
@@ -46,10 +46,10 @@ class CartServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        when(cartItemRepository.lockCart())
+        lenient().when(cartItemRepository.lockCart())
                 .thenReturn(Mono.just(1));
 
-        when(orderRepository.findFirstByStatus(OrderStatus.PENDING))
+        lenient().when(orderRepository.findFirstByStatus(OrderStatus.PENDING))
                 .thenReturn(Mono.empty());
     }
 
@@ -280,5 +280,96 @@ class CartServiceImplTest {
         verify(cartItemRepository).lockCart();
         verifyNoMoreInteractions(cartItemRepository);
         verifyNoInteractions(itemService);
+    }
+
+    @Test
+    void getCart_shouldCalculateTotalSum() {
+        // Arrange
+        CartItem cartItem = new CartItem(ITEM_ID);
+        cartItem.increment();
+
+        Item item = createItemWithPrice(ITEM_ID, 100L);
+
+        when(cartItemRepository.findAll())
+                .thenReturn(Flux.just(cartItem));
+
+        when(itemService.findById(ITEM_ID))
+                .thenReturn(Mono.just(item));
+
+        // Act & Assert
+        StepVerifier.create(cartService.getCart())
+                .assertNext(cart ->
+                        assertThat(cart.total()).isEqualTo(200L))
+                .verifyComplete();
+    }
+
+    @Test
+    void getCart_shouldRejectMultiplicationOverflow() {
+        // Arrange
+        CartItem cartItem = new CartItem(ITEM_ID);
+        cartItem.increment();
+
+        Item item = createItemWithPrice(ITEM_ID, Long.MAX_VALUE);
+
+        when(cartItemRepository.findAll())
+                .thenReturn(Flux.just(cartItem));
+
+        when(itemService.findById(ITEM_ID))
+                .thenReturn(Mono.just(item));
+
+        // Act & Assert
+        StepVerifier.create(cartService.getCart())
+                .expectErrorSatisfies(error ->
+                        assertThat(error).isInstanceOfSatisfying(
+                                ResponseStatusException.class,
+                                exception -> {
+                                    assertThat(exception.getStatusCode())
+                                            .isEqualTo(BAD_REQUEST);
+
+                                    assertThat(exception.getCause())
+                                            .isInstanceOf(ArithmeticException.class);
+                                }))
+                .verify();
+    }
+
+    @Test
+    void getCart_shouldRejectAdditionOverflow() {
+        // Arrange
+        long secondItemId = 2L;
+
+        CartItem firstCartItem = new CartItem(ITEM_ID);
+        CartItem secondCartItem = new CartItem(secondItemId);
+
+        Item firstItem = createItemWithPrice(ITEM_ID, Long.MAX_VALUE);
+        Item secondItem = createItemWithPrice(secondItemId, 1L);
+
+        when(cartItemRepository.findAll())
+                .thenReturn(Flux.just(firstCartItem, secondCartItem));
+
+        when(itemService.findById(ITEM_ID))
+                .thenReturn(Mono.just(firstItem));
+
+        when(itemService.findById(secondItemId))
+                .thenReturn(Mono.just(secondItem));
+
+        // Act & Assert
+        StepVerifier.create(cartService.getCart())
+                .expectErrorSatisfies(error ->
+                        assertThat(error).isInstanceOfSatisfying(
+                                ResponseStatusException.class,
+                                exception -> {
+                                    assertThat(exception.getStatusCode())
+                                            .isEqualTo(BAD_REQUEST);
+
+                                    assertThat(exception.getCause())
+                                            .isInstanceOf(ArithmeticException.class);
+                                }))
+                .verify();
+    }
+
+    private Item createItemWithPrice(Long id, long price) {
+        Item item = spy(testData.createItem(id));
+        doReturn(price).when(item).getPrice();
+        return item;
     }
 }

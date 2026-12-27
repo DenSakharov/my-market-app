@@ -334,14 +334,49 @@ class CheckoutServiceTest {
                 .makePayment(purchaseId, PAYMENT_AMOUNT);
     }
 
+    @Test
+    void buy_shouldRejectMultiplicationOverflow() {
+        createCart(Long.MAX_VALUE, 2);
+
+        expectError(checkoutService.buy(), HttpStatus.BAD_REQUEST);
+
+        assertThat(orderRepository.count().block(TIMEOUT))
+                .isZero();
+
+        assertThat(cartItemRepository.count().block(TIMEOUT))
+                .isEqualTo(1L);
+
+        verifyNoInteractions(paymentClientService);
+    }
+
+    @Test
+    void buy_shouldRejectAdditionOverflow() {
+        createCart(Long.MAX_VALUE, 1);
+        createCart(1L, 1);
+
+        expectError(checkoutService.buy(), HttpStatus.BAD_REQUEST);
+
+        assertThat(orderRepository.count().block(TIMEOUT))
+                .isZero();
+
+        assertThat(cartItemRepository.count().block(TIMEOUT))
+                .isEqualTo(2L);
+
+        verifyNoInteractions(paymentClientService);
+    }
+
     private Item createCart() {
+        return createCart(ITEM_PRICE, ITEM_COUNT);
+    }
+
+    private Item createCart(long price, int count) {
         var item = itemRepository.save(
                 new Item(
                         "Тестовый товар",
                         "Описание",
                         null,
                         null,
-                        ITEM_PRICE
+                        price
                 )
         ).block(TIMEOUT);
 
@@ -349,7 +384,7 @@ class CheckoutServiceTest {
 
         var cartItem = new CartItem(item.getId());
 
-        for (int i = 1; i < ITEM_COUNT; i++) {
+        for (int i = 1; i < count; i++) {
             cartItem.increment();
         }
 

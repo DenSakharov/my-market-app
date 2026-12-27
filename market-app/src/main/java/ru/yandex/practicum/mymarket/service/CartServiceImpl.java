@@ -63,11 +63,21 @@ public class CartServiceImpl implements CartService {
                 .concatMap(this::toItemDto)
                 .collectList()
                 .map(itemDtos -> {
-                    var total = itemDtos.stream()
-                            .mapToLong(item -> item.price() * item.count())
-                            .sum();
+                    try {
+                        long total = itemDtos.stream()
+                                .mapToLong(item -> Math.multiplyExact(
+                                        item.price(),
+                                        (long) item.count()))
+                                .reduce(0L, Math::addExact);
 
-                    return new CartDto(itemDtos, total);
+                        return new CartDto(itemDtos, total);
+                    } catch (ArithmeticException e) {
+                        throw new ResponseStatusException(
+                                HttpStatus.BAD_REQUEST,
+                                "Сумма корзины слишком велика",
+                                e
+                        );
+                    }
                 });
     }
 
