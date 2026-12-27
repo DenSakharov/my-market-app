@@ -6,6 +6,8 @@ import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.*;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.dto.CartActionRequest;
+import ru.yandex.practicum.mymarket.model.OrderStatus;
+import ru.yandex.practicum.mymarket.repository.OrderRepository;
 import ru.yandex.practicum.mymarket.service.CartService;
 import ru.yandex.practicum.mymarket.service.PaymentClientService;
 
@@ -16,43 +18,55 @@ public class CartController {
 
     private final CartService cartService;
     private final PaymentClientService paymentClientService;
+    private final OrderRepository orderRepository;
 
     public CartController(
             CartService cartService,
-            PaymentClientService paymentClientService) {
+            PaymentClientService paymentClientService, OrderRepository orderRepository) {
         this.cartService = cartService;
         this.paymentClientService = paymentClientService;
+        this.orderRepository = orderRepository;
     }
 
     @GetMapping("/cart/items")
     public Mono<String> getCartItems(
             @RequestParam(name = "paymentError", required = false)
             String paymentError,
-            Model model) {
-
+            Model model
+    ) {
         model.addAttribute("paymentError", paymentError);
 
-        return cartService.getCart()
-                .flatMap(cartDto -> {
-                    model.addAttribute("items", cartDto.items());
-                    model.addAttribute("total", cartDto.total());
+        return orderRepository.findFirstByStatus(OrderStatus.PENDING)
+                .hasElement()
+                .flatMap(pending -> {
+                    model.addAttribute("pendingPurchase", pending);
 
-                    return paymentClientService.getBalance()
-                            .map(balance -> {
-                                boolean sufficientFunds = balance.compareTo(
-                                        BigDecimal.valueOf(cartDto.total())) >= 0;
+                    return cartService.getCart()
+                            .flatMap(cartDto -> {
+                                model.addAttribute("items", cartDto.items());
+                                model.addAttribute("total", cartDto.total());
 
-                                model.addAttribute("balance", balance);
-                                model.addAttribute("paymentAvailable", true);
-                                model.addAttribute("sufficientFunds", sufficientFunds);
+                                return paymentClientService.getBalance()
+                                        .map(balance -> {
+                                            boolean sufficientFunds =
+                                                    balance.compareTo(
+                                                            BigDecimal.valueOf(
+                                                                    cartDto.total()
+                                                            )
+                                                    ) >= 0;
 
-                                return "cart";
-                            })
-                            .switchIfEmpty(Mono.fromSupplier(() ->
-                                    paymentUnavailable(model)))
-                            .onErrorResume(error ->
-                                    Mono.fromSupplier(() ->
-                                            paymentUnavailable(model)));
+                                            model.addAttribute("balance", balance);
+                                            model.addAttribute("paymentAvailable", true);
+                                            model.addAttribute("sufficientFunds", sufficientFunds);
+
+                                            return "cart";
+                                        })
+                                        .switchIfEmpty(Mono.fromSupplier(() ->
+                                                paymentUnavailable(model)))
+                                        .onErrorResume(error ->
+                                                Mono.fromSupplier(() ->
+                                                        paymentUnavailable(model)));
+                            });
                 });
     }
 

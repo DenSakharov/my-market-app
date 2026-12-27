@@ -27,17 +27,36 @@
                     <img class="p-2" th:src="${item.imgPath()}" alt="Нет изображения" width="300" height="300">
                     <div class="card-body">
                         <h5 class="card-title" th:text="${item.title()}"></h5>
+
                         <h5>
                             <span class="badge text-bg-success justify-content-end" th:text="${item.price()}+' руб.'"></span>
                         </h5>
+
                         <p class="card-text" th:text="${item.description()}"></p>
+
                         <form th:action="@{/cart/items}" method="post">
                             <div class="hstack gap-3">
                                 <input type="hidden" name="id" th:value="${item.id()}">
-                                <button type="submit" class="btn btn-outline-secondary" name="action" value="MINUS">-</button>
+
+                                <button type="submit"
+                                        class="btn btn-outline-secondary"
+                                        name="action"
+                                        value="MINUS"
+                                        th:disabled="${pendingPurchase}">-</button>
+
                                 <span th:text="${item.count()}"></span>
-                                <button type="submit" class="btn btn-outline-secondary" name="action" value="PLUS">+</button>
-                                <button type="submit" class="btn btn-danger ms-auto bi bi-trash" name="action" value="DELETE"></button>
+
+                                <button type="submit"
+                                        class="btn btn-outline-secondary"
+                                        name="action"
+                                        value="PLUS"
+                                        th:disabled="${pendingPurchase}">+</button>
+
+                                <button type="submit"
+                                        class="btn btn-danger ms-auto bi bi-trash"
+                                        name="action"
+                                        value="DELETE"
+                                        th:disabled="${pendingPurchase}"></button>
                             </div>
                         </form>
                     </div>
@@ -69,21 +88,28 @@
                     Попробуйте позже.
                 </div>
 
-                <div th:if="${paymentAvailable and !sufficientFunds and paymentError != 'insufficient'}"
+                <div th:if="${!pendingPurchase and paymentAvailable and !sufficientFunds and paymentError != 'insufficient'}"
                      class="alert alert-warning">
                     Недостаточно средств для покупки.
                 </div>
 
+                <div th:if="${pendingPurchase}"
+                     class="alert alert-warning">
+                    Обнаружена незавершённая покупка.
+                    Повторите оформление заказа.
+                    Повторного списания средств не произойдёт.
+                </div>
+
                 <form action="/buy" method="post"
-                      th:if="${!items.isEmpty()}">
+                      th:if="${pendingPurchase or !items.isEmpty()}">
 
                     <div class="hstack gap-3">
                         <h2 th:text="'Итого: ' + ${total} + ' руб.'"></h2>
 
                         <button type="submit"
                                 class="btn btn-warning ms-auto"
-                                th:disabled="${!paymentAvailable or !sufficientFunds}">
-                            Купить
+                                th:disabled="${!pendingPurchase and (!paymentAvailable or !sufficientFunds)}"
+                                th:text="${pendingPurchase ? 'Завершить покупку' : 'Купить'}">
                         </button>
                     </div>
 
