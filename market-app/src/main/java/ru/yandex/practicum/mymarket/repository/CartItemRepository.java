@@ -7,6 +7,8 @@ import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.model.CartItem;
 
+import java.util.Collection;
+
 public interface CartItemRepository
         extends ReactiveCrudRepository<CartItem, Long> {
 
@@ -33,4 +35,6 @@ public interface CartItemRepository
         WHERE item_id = :itemId
         """)
     Mono<Integer> incrementItem(Long itemId);
+
+    Flux<CartItem> findAllByItemIdIn(Collection<Long> itemIds);
 }

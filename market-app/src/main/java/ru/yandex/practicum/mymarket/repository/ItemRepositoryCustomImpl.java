@@ -3,44 +3,55 @@ package ru.yandex.practicum.mymarket.repository;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.data.r2dbc.convert.R2dbcConverter;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Repository;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
-import ru.yandex.practicum.mymarket.model.Item;
+import ru.yandex.practicum.mymarket.dto.CatalogItem;
 
 @Repository
-public class ItemRepositoryCustomImpl implements ItemRepositoryCustom {
+public class ItemRepositoryCustomImpl
+        implements ItemRepositoryCustom {
+
     private final DatabaseClient databaseClient;
-    private final R2dbcConverter converter;
 
     public ItemRepositoryCustomImpl(
-            DatabaseClient databaseClient,
-            R2dbcConverter converter) {
+            DatabaseClient databaseClient) {
         this.databaseClient = databaseClient;
-        this.converter = converter;
     }
 
     @Override
-    public Mono<Page<Item>> findItems(String search, Pageable pageable) {
+    public Mono<Page<CatalogItem>> findItems(
+            String search,
+            Pageable pageable) {
+
         String condition = """
-        FROM items i
-        WHERE (:search = '' OR
-            LOWER(i.title) LIKE LOWER(CONCAT('%', :search, '%')) OR
-            LOWER(i.description) LIKE LOWER(CONCAT('%', :search, '%')))
-        """;
+                FROM items i
+                WHERE (:search = '' OR
+                    LOWER(i.title) LIKE
+                        LOWER(CONCAT('%', :search, '%')) ESCAPE '!' OR
+                    LOWER(i.description) LIKE
+                        LOWER(CONCAT('%', :search, '%')) ESCAPE '!')
+                """;
 
-        String searchValue = search == null ? "" : search.trim();
+        String searchValue = escapeSearch(
+                search == null ? "" : search.trim()
+        );
 
-        Flux<Item> items = databaseClient
-                .sql("SELECT i.* " + condition + orderBy(pageable)
+        Flux<CatalogItem> items = databaseClient
+                .sql("""
+                        SELECT i.id, i.title, i.description, i.price
+                        """ + condition + orderBy(pageable)
                         + " LIMIT :limit OFFSET :offset")
                 .bind("search", searchValue)
                 .bind("limit", pageable.getPageSize())
                 .bind("offset", pageable.getOffset())
-                .map((row, metadata) ->
-                        converter.read(Item.class, row, metadata))
+                .map((row, metadata) -> new CatalogItem(
+                        row.get("id", Long.class),
+                        row.get("title", String.class),
+                        row.get("description", String.class),
+                        row.get("price", Long.class)
+                ))
                 .all();
 
         Mono<Long> total = databaseClient
@@ -54,12 +65,21 @@ public class ItemRepositoryCustomImpl implements ItemRepositoryCustom {
                         new PageImpl<>(list, pageable, count)));
     }
 
+    private String escapeSearch(String search) {
+        return search
+                .replace("!", "!!")
+                .replace("%", "!%")
+                .replace("_", "!_");
+    }
+
     private String orderBy(Pageable pageable) {
         if (pageable.getSort().isUnsorted()) {
             return " order by i.id";
         }
 
-        String property = pageable.getSort().iterator().next().getProperty();
+        String property = pageable.getSort()
+                .iterator().next().getProperty();
+
         return switch (property) {
             case "title" -> " order by lower(i.title), i.id";
             case "price" -> " order by i.price, i.id";

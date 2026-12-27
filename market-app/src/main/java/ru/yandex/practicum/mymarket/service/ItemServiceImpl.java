@@ -8,9 +8,9 @@ import org.springframework.http.codec.multipart.FilePart;
 import org.springframework.stereotype.Service;
 import org.springframework.util.unit.DataSize;
 import org.springframework.web.server.ResponseStatusException;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
+import ru.yandex.practicum.mymarket.dto.CatalogItem;
 import ru.yandex.practicum.mymarket.dto.CreateItemRequest;
 import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.model.CartItem;
@@ -18,6 +18,9 @@ import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
+
+import java.util.List;
+import java.util.Map;
 
 @Service
 public class ItemServiceImpl implements ItemService {
@@ -46,6 +49,7 @@ public class ItemServiceImpl implements ItemService {
             ItemSort sort,
             int pageNumber,
             int pageSize) {
+
         Sort itemSort = switch (sort) {
             case ALPHA -> Sort.by("title").ascending();
             case PRICE -> Sort.by("price").ascending();
@@ -73,24 +77,34 @@ public class ItemServiceImpl implements ItemService {
                                                 page.getTotalElements()
                                         ))
                 )
-                .flatMap(cachedPage ->
-                        Flux.fromIterable(cachedPage.items())
-                                .concatMap(item ->
-                                        getItemCount(item.id())
-                                                .map(count -> new ItemDto(
-                                                        item.id(),
-                                                        item.title(),
-                                                        item.description(),
-                                                        item.imgPath(),
-                                                        item.price(),
-                                                        count
-                                                )))
-                                .collectList()
-                                .map(items -> new PageImpl<>(
+                .flatMap(cachedPage -> {
+                    List<Long> itemIds = cachedPage.items()
+                            .stream()
+                            .map(ItemDto::id)
+                            .toList();
+
+                    return getItemCounts(itemIds)
+                            .map(counts -> {
+                                List<ItemDto> items = cachedPage.items()
+                                        .stream()
+                                        .map(item -> new ItemDto(
+                                                item.id(),
+                                                item.title(),
+                                                item.description(),
+                                                item.imgPath(),
+                                                item.price(),
+                                                counts.getOrDefault(
+                                                        item.id(), 0)
+                                        ))
+                                        .toList();
+
+                                return new PageImpl<>(
                                         items,
                                         pageable,
                                         cachedPage.totalElements()
-                                )));
+                                );
+                            });
+                });
     }
 
     @Override
@@ -156,6 +170,21 @@ public class ItemServiceImpl implements ItemService {
                 .defaultIfEmpty(0);
     }
 
+    private Mono<Map<Long, Integer>> getItemCounts(
+            List<Long> itemIds) {
+
+        if (itemIds.isEmpty()) {
+            return Mono.just(Map.of());
+        }
+
+        return cartItemRepository
+                .findAllByItemIdIn(itemIds)
+                .collectMap(
+                        CartItem::getItemId,
+                        CartItem::getCount
+                );
+    }
+
     private Mono<byte[]> readImage(FilePart image) {
         if (image == null) {
             return Mono.error(
@@ -178,13 +207,13 @@ public class ItemServiceImpl implements ItemService {
                 ));
     }
 
-    private ItemDto toCatalogDto(Item item) {
+    private ItemDto toCatalogDto(CatalogItem item) {
         return new ItemDto(
-                item.getId(),
-                item.getTitle(),
-                item.getDescription(),
-                "/items/" + item.getId() + "/image",
-                item.getPrice(),
+                item.id(),
+                item.title(),
+                item.description(),
+                "/items/" + item.id() + "/image",
+                item.price(),
                 0
         );
     }

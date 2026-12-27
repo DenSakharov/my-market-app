@@ -26,6 +26,12 @@ import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
+import org.springframework.data.domain.PageImpl;
+import ru.yandex.practicum.mymarket.dto.CatalogItem;
+import ru.yandex.practicum.mymarket.dto.ItemDto;
+import ru.yandex.practicum.mymarket.model.CartItem;
+
+import java.util.List;
 
 import java.io.IOException;
 
@@ -219,7 +225,7 @@ class ItemServiceImplTest {
 
         when(itemRepository.findItems(eq(search), any(Pageable.class)))
                 .thenAnswer(invocation ->
-                        Mono.just(Page.<Item>empty(
+                        Mono.just(Page.<CatalogItem>empty(
                                 invocation.getArgument(1)
                         )));
 
@@ -259,5 +265,65 @@ class ItemServiceImplTest {
         };
 
         assertThat(pageable.getSort()).isEqualTo(expectedSort);
+
+        verifyNoInteractions(cartItemRepository);
+    }
+
+    @Test
+    void findItems_shouldLoadCartCountsInSingleBatch() {
+        // Arrange
+        CatalogItem firstItem = new CatalogItem(
+                1L, "Первый товар", "Описание", 100L
+        );
+
+        CatalogItem secondItem = new CatalogItem(
+                2L, "Второй товар", "Описание", 200L
+        );
+
+        CatalogItem thirdItem = new CatalogItem(
+                3L, "Третий товар", "Описание", 300L
+        );
+
+        List<Long> itemIds = List.of(1L, 2L, 3L);
+
+        CartItem firstCartItem = new CartItem(1L);
+        firstCartItem.increment();
+
+        CartItem thirdCartItem = new CartItem(3L);
+
+        when(itemRepository.findItems(eq(""), any(Pageable.class)))
+                .thenAnswer(invocation -> Mono.just(
+                        new PageImpl<>(
+                                List.of(firstItem, secondItem, thirdItem),
+                                invocation.getArgument(1),
+                                3
+                        )
+                ));
+
+        when(cartItemRepository.findAllByItemIdIn(itemIds))
+                .thenReturn(Flux.just(firstCartItem, thirdCartItem));
+
+        // Act & Assert
+        StepVerifier.create(
+                        itemService.findItems("", ItemSort.NO, 1, 10))
+                .assertNext(result -> {
+                    assertThat(result.getTotalElements()).isEqualTo(3);
+
+                    assertThat(result.getContent())
+                            .extracting(ItemDto::id)
+                            .containsExactly(1L, 2L, 3L);
+
+                    assertThat(result.getContent())
+                            .extracting(ItemDto::count)
+                            .containsExactly(2, 0, 1);
+                })
+                .verifyComplete();
+
+        verify(cartItemRepository).findAllByItemIdIn(itemIds);
+
+        verify(cartItemRepository, never())
+                .findByItemId(anyLong());
+
+        verifyNoMoreInteractions(cartItemRepository);
     }
 }

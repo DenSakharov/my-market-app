@@ -53,8 +53,8 @@ class ItemServiceIntegrationTest {
                             PageRequest.of(0, 10))
                     .flatMapMany(page ->
                             Flux.fromIterable(page.getContent()))
-                    .filter(item -> createdTitle.equals(item.getTitle()))
-                    .concatMap(itemRepository::delete)
+                    .filter(item -> createdTitle.equals(item.title()))
+                    .concatMap(item -> itemRepository.deleteById(item.id()))
                     .then()
                     .block();
         }
@@ -75,23 +75,30 @@ class ItemServiceIntegrationTest {
                 .verifyComplete();
 
         // Assert
+        // Assert
         StepVerifier.create(itemRepository.findItems(
                         createdTitle,
                         PageRequest.of(0, 10)))
                 .assertNext(result -> {
                     assertThat(result.getContent()).hasSize(1);
 
-                    Item savedItem = result.getContent().getFirst();
+                    var catalogItem = result.getContent().getFirst();
 
-                    assertThat(savedItem.getTitle())
+                    assertThat(catalogItem.title())
                             .isEqualTo(createdTitle);
 
-                    assertThat(savedItem.getDescription())
+                    assertThat(catalogItem.description())
                             .isEqualTo(request.getDescription());
 
-                    assertThat(savedItem.getPrice())
+                    assertThat(catalogItem.price())
                             .isEqualTo(request.getPrice());
 
+                    itemId = catalogItem.id();
+                })
+                .verifyComplete();
+
+        StepVerifier.create(itemRepository.findById(itemId))
+                .assertNext(savedItem -> {
                     assertThat(savedItem.getImage())
                             .containsExactly(imageBytes);
 

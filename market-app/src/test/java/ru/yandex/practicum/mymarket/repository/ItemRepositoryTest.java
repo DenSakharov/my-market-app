@@ -12,6 +12,9 @@ import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import ru.yandex.practicum.mymarket.dto.CatalogItem;
 
 import java.util.List;
 
@@ -98,7 +101,7 @@ class ItemRepositoryTest {
                         PageRequest.of(0, 10)))
                 .assertNext(result ->
                         assertThat(result.getContent())
-                                .extracting(Item::getTitle)
+                                .extracting(CatalogItem::title)
                                 .containsExactly("Test Item Title"))
                 .verifyComplete();
     }
@@ -116,7 +119,7 @@ class ItemRepositoryTest {
                         PageRequest.of(0, 10)))
                 .assertNext(result ->
                         assertThat(result.getContent())
-                                .extracting(Item::getTitle)
+                                .extracting(CatalogItem::title)
                                 .containsExactly("Test Item Title"))
                 .verifyComplete();
     }
@@ -158,7 +161,7 @@ class ItemRepositoryTest {
                         firstPageRequest))
                 .assertNext(firstPage -> {
                     assertThat(firstPage.getContent())
-                            .extracting(Item::getTitle)
+                            .extracting(CatalogItem::title)
                             .containsExactly(
                                     "search item B",
                                     "search item C"
@@ -176,7 +179,7 @@ class ItemRepositoryTest {
                         firstPageRequest.next()))
                 .assertNext(secondPage -> {
                     assertThat(secondPage.getContent())
-                            .extracting(Item::getTitle)
+                            .extracting(CatalogItem::title)
                             .containsExactly("search item A");
 
                     assertThat(secondPage.hasPrevious()).isTrue();
@@ -200,12 +203,74 @@ class ItemRepositoryTest {
                         )))
                 .assertNext(result ->
                         assertThat(result.getContent())
-                                .extracting(Item::getTitle)
+                                .extracting(CatalogItem::title)
                                 .containsExactly(
                                         "search item A",
                                         "search item B",
                                         "search item C"
                                 ))
+                .verifyComplete();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%", "_", "!"})
+    void search_shouldTreatSpecialCharactersInTitleAsLiterals(
+            String character) {
+
+        String expectedTitle = "Product" + character + "Name";
+
+        itemRepository.saveAll(List.of(
+                createItem(expectedTitle, "Description", 100L),
+                createItem("ProductXName", "Description", 200L),
+                createItem("ProductName", "Description", 300L)
+        )).then().block();
+
+        StepVerifier.create(itemRepository.findItems(
+                        "Product" + character + "Name",
+                        PageRequest.of(0, 10)))
+                .assertNext(result -> {
+                    assertThat(result.getContent())
+                            .extracting(CatalogItem::title)
+                            .containsExactly(expectedTitle);
+
+                    assertThat(result.getTotalElements()).isEqualTo(1);
+                })
+                .verifyComplete();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"%", "_", "!"})
+    void search_shouldTreatSpecialCharactersInDescriptionAsLiterals(
+            String character) {
+
+        itemRepository.saveAll(List.of(
+                createItem(
+                        "Matching item",
+                        "Value" + character + "Test",
+                        100L
+                ),
+                createItem(
+                        "Another item",
+                        "ValueXTest",
+                        200L
+                ),
+                createItem(
+                        "Third item",
+                        "ValueTest",
+                        300L
+                )
+        )).then().block();
+
+        StepVerifier.create(itemRepository.findItems(
+                        "Value" + character + "Test",
+                        PageRequest.of(0, 10)))
+                .assertNext(result -> {
+                    assertThat(result.getContent())
+                            .extracting(CatalogItem::title)
+                            .containsExactly("Matching item");
+
+                    assertThat(result.getTotalElements()).isEqualTo(1);
+                })
                 .verifyComplete();
     }
 
