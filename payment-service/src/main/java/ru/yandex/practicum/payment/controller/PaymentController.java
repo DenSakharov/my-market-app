@@ -35,8 +35,10 @@ public class PaymentController implements PaymentApi {
             ServerWebExchange exchange
     ) {
         return paymentRequest
-                .flatMap(request ->
-                        paymentService.makePayment(request.getAmount()))
+                .flatMap(request -> paymentService.makePayment(
+                        request.getPurchaseId(),
+                        request.getAmount()
+                ))
                 .map(balance -> new PaymentResponse()
                         .success(true)
                         .balance(balance))
