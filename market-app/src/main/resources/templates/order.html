@@ -38,10 +38,18 @@
                 <div class="card-header">
                     <b th:text="${item.title()}"></b>
                 </div>
+
+                <img class="card-img-top"
+                     th:src="${item.imgPath()}"
+                     th:alt="${item.title()}"
+                     style="height: 200px; object-fit: contain;"
+                     onerror="this.onerror=null; this.src='/images/placeholder.svg';">
+
                 <ul class="list-group list-group-flush">
                     <li class="list-group-item" th:text="${item.count()}+' шт.'"/>
                     <li class="list-group-item" th:text="${item.price()}+' руб.'"/>
                 </ul>
+
                 <div class="card-footer">
                     <b th:text="${'Сумма: '+item.count()*item.price()}+' руб.'"></b>
                 </div>

@@ -24,7 +24,10 @@ services:
       retries: 10
 
   payment-service:
-    build: ./payment-service
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: payment-service
     ports:
       - "127.0.0.1:8081:8081"
     environment:
@@ -38,7 +41,10 @@ services:
         condition: service_healthy
 
   app:
-    build: ./market-app
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: market-app
     ports:
       - "8080:8080"
     environment:

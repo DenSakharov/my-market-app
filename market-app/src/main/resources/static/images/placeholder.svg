@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="300" height="200" viewBox="0 0 300 200">
+
+    <rect width="300" height="200" fill="#212529"/>
+    <rect width="300" height="28" fill="#343a40"/>
+
+    <circle cx="15" cy="14" r="4" fill="#ff605c"/>
+    <circle cx="29" cy="14" r="4" fill="#ffbd44"/>
+    <circle cx="43" cy="14" r="4" fill="#00ca4e"/>
+
+    <g font-family="monospace" text-anchor="middle">
+        <text x="150" y="72" font-size="25" fill="#69db7c">
+            404
+        </text>
+
+        <text x="150" y="110" font-size="14" fill="#f8f9fa">
+            Работает на моей машине
+        </text>
+
+        <text x="150" y="134" font-size="12" fill="#adb5bd">
+            А здесь почему-то нет
+        </text>
+
+        <text x="150" y="173" font-size="10" fill="#69db7c">
+            exit code: 1_
+        </text>
+    </g>
+</svg>
