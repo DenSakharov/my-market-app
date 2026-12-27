@@ -100,6 +100,12 @@
                     Повторного списания средств не произойдёт.
                 </div>
 
+                <div th:if="${!pendingPurchase and !items.isEmpty() and !validCart}"
+                     class="alert alert-danger">
+                    В корзине есть товары с некорректной ценой
+                    или количеством.
+                </div>
+
                 <form action="/buy" method="post"
                       th:if="${pendingPurchase or !items.isEmpty()}">
 
@@ -108,7 +114,8 @@
 
                         <button type="submit"
                                 class="btn btn-warning ms-auto"
-                                th:disabled="${!pendingPurchase and (!paymentAvailable or !sufficientFunds)}"
+                                th:disabled="${!pendingPurchase and
+                                    (!paymentAvailable or !sufficientFunds or !validCart)}"
                                 th:text="${pendingPurchase ? 'Завершить покупку' : 'Купить'}">
                         </button>
                     </div>

@@ -46,6 +46,13 @@ public class CartController {
                                 model.addAttribute("items", cartDto.items());
                                 model.addAttribute("total", cartDto.total());
 
+                                boolean validCart = cartDto.total() > 0
+                                        && cartDto.items().stream()
+                                        .allMatch(item ->
+                                                item.price() > 0 && item.count() > 0);
+
+                                model.addAttribute("validCart", validCart);
+
                                 return paymentClientService.getBalance()
                                         .map(balance -> {
                                             boolean sufficientFunds =
