@@ -62,10 +62,13 @@
             }
           },
           "400": {
-            "description": "Invalid payment amount"
+            "description": "Invalid payment amount or missing purchase identifier"
           },
           "409": {
             "description": "Insufficient funds"
+          },
+          "422": {
+            "description": "Purchase identifier was already used with a different amount"
           }
         }
       }
@@ -85,8 +88,13 @@
       },
       "PaymentRequest": {
         "type": "object",
-        "required": ["amount"],
+        "required": ["purchaseId", "amount"],
         "properties": {
+          "purchaseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Stable purchase attempt identifier"
+          },
           "amount": {
             "type": "number",
             "minimum": 0,
