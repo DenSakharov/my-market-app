@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.web.server.ResponseStatusException;
@@ -61,6 +62,9 @@ class CheckoutServiceTest {
 
     @MockitoBean
     private PaymentClientService paymentClientService;
+
+    @Autowired
+    private DatabaseClient databaseClient;
 
     @BeforeEach
     void setUp() {
@@ -252,6 +256,82 @@ class CheckoutServiceTest {
 
         assertThat(purchaseIdCaptor.getAllValues())
                 .containsExactly(purchaseId, purchaseId);
+    }
+
+    @Test
+    void buy_shouldRecoverAfterDatabaseFailureFollowingPayment() {
+        createCart();
+
+        when(paymentClientService.makePayment(
+                any(UUID.class),
+                eq(PAYMENT_AMOUNT)))
+                .thenReturn(successfulPayment());
+
+        databaseClient.sql("""
+            ALTER TABLE orders
+            ADD CONSTRAINT test_reject_completed
+            CHECK (status <> 'COMPLETED')
+            NOT VALID
+            """)
+                .then()
+                .block(TIMEOUT);
+
+        UUID purchaseId;
+        Long orderId;
+
+        try {
+            // Оплата успешна, но сохранение заказа завершается ошибкой.
+            expectError(
+                    checkoutService.buy(),
+                    HttpStatus.SERVICE_UNAVAILABLE
+            );
+
+            var pendingOrder = findOnlyOrder();
+
+            assertThat(pendingOrder.getStatus())
+                    .isEqualTo(OrderStatus.PENDING);
+
+            purchaseId = pendingOrder.getPurchaseId();
+            orderId = pendingOrder.getId();
+
+            assertThat(purchaseId).isNotNull();
+
+            assertThat(cartItemRepository.count().block(TIMEOUT))
+                    .isEqualTo(1L);
+
+            verify(paymentClientService).makePayment(
+                    purchaseId,
+                    PAYMENT_AMOUNT
+            );
+        } finally {
+            // Восстанавливаем нормальную работу БД.
+            databaseClient.sql("""
+                ALTER TABLE orders
+                DROP CONSTRAINT IF EXISTS test_reject_completed
+                """)
+                    .then()
+                    .block(TIMEOUT);
+        }
+
+        // Повторная попытка после восстановления БД.
+        var completedOrderId = checkoutService.buy()
+                .block(TIMEOUT);
+
+        assertThat(completedOrderId).isEqualTo(orderId);
+
+        var completedOrder = findOnlyOrder();
+
+        assertThat(completedOrder.getStatus())
+                .isEqualTo(OrderStatus.COMPLETED);
+
+        assertThat(completedOrder.getPurchaseId())
+                .isEqualTo(purchaseId);
+
+        assertThat(cartItemRepository.count().block(TIMEOUT))
+                .isZero();
+
+        verify(paymentClientService, times(2))
+                .makePayment(purchaseId, PAYMENT_AMOUNT);
     }
 
     private Item createCart() {
