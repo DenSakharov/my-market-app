@@ -1,0 +1,25 @@
+server:
+  port: 8081
+
+spring:
+  application:
+    name: payment-service
+
+  r2dbc:
+    url: ${DB_R2DBC_URL:r2dbc:postgresql://localhost:5432/market}
+    username: ${DB_USERNAME:market}
+    password: ${DB_PASSWORD:market}
+
+  flyway:
+    enabled: true
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/market}
+    user: ${DB_USERNAME:market}
+    password: ${DB_PASSWORD:market}
+    schemas: payment
+    default-schema: payment
+    create-schemas: true
+    placeholders:
+      initialBalance: ${payment.initial-balance}
+
+payment:
+  initial-balance: ${PAYMENT_INITIAL_BALANCE:100000}
