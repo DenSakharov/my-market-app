@@ -1,0 +1,342 @@
+
+:root {
+    color-scheme: dark;
+
+    --background: #17191d;
+    --window: #24272d;
+    --toolbar: #30333a;
+    --input: #1c1e23;
+    --border: #41444a;
+    --text: #f5f5f7;
+    --secondary: #a1a1aa;
+    --accent: #007aff;
+    --accent-hover: #409cff;
+    --success: #69db7c;
+    --error: #ff6961;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    min-height: 100dvh;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    padding: 24px;
+
+    font-family: -apple-system, BlinkMacSystemFont,
+    "SF Pro Display", "Segoe UI", sans-serif;
+
+    color: var(--text);
+
+    background:
+            radial-gradient(
+                    ellipse at 50% 0%,
+                    #30343d 0%,
+                    transparent 65%
+            ),
+            var(--background);
+}
+
+.auth-container {
+    width: 100%;
+    max-width: 420px;
+}
+
+.auth-window {
+    overflow: hidden;
+
+    background: var(--window);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+
+    box-shadow:
+            0 24px 80px rgba(0, 0, 0, 0.45),
+            0 2px 8px rgba(0, 0, 0, 0.2);
+}
+
+.window-toolbar {
+    position: relative;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    height: 44px;
+
+    background: var(--toolbar);
+    border-bottom: 1px solid var(--border);
+}
+
+.traffic-lights {
+    position: absolute;
+    left: 15px;
+
+    display: flex;
+    gap: 8px;
+}
+
+.traffic-light {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+}
+
+.traffic-light.red {
+    background: #ff5f57;
+}
+
+.traffic-light.yellow {
+    background: #febc2e;
+}
+
+.traffic-light.green {
+    background: #28c840;
+}
+
+.window-title {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--secondary);
+}
+
+.auth-content {
+    padding: 32px;
+}
+
+.auth-header {
+    text-align: center;
+    margin-bottom: 28px;
+}
+
+.app-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    width: 64px;
+    height: 64px;
+
+    margin: 0 auto 20px;
+
+    background: linear-gradient(
+            145deg,
+            #454b56,
+            #2b2f36
+    );
+
+    border: 1px solid #535862;
+    border-radius: 17px;
+
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+}
+
+.app-icon svg {
+    width: 32px;
+    height: 32px;
+}
+
+.auth-header h1 {
+    margin: 0 0 8px;
+
+    font-size: 26px;
+    font-weight: 600;
+    letter-spacing: -0.8px;
+}
+
+.auth-header p {
+    margin: 0;
+
+    font-size: 14px;
+    color: var(--secondary);
+    line-height: 1.5;
+}
+
+.form-group {
+    margin-bottom: 18px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 8px;
+
+    font-size: 13px;
+    font-weight: 500;
+    color: #d1d5db;
+}
+
+.form-input {
+    width: 100%;
+    height: 46px;
+
+    padding: 0 14px;
+
+    font: inherit;
+    font-size: 15px;
+    color: var(--text);
+
+    background: var(--input);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+
+    outline: none;
+
+    transition:
+            border-color 0.2s ease,
+            box-shadow 0.2s ease;
+}
+
+.form-input::placeholder {
+    color: #777c85;
+}
+
+.form-input:focus {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.2);
+}
+
+.form-hint {
+    margin-top: 7px;
+
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--secondary);
+}
+
+.auth-button {
+    width: 100%;
+    min-height: 46px;
+
+    margin-top: 8px;
+    padding: 12px;
+
+    font: inherit;
+    font-size: 15px;
+    font-weight: 600;
+    color: white;
+
+    background: var(--accent);
+    border: none;
+    border-radius: 9px;
+
+    cursor: pointer;
+
+    transition:
+            background 0.2s ease,
+            transform 0.1s ease;
+}
+
+.auth-button:hover {
+    background: var(--accent-hover);
+}
+
+.auth-button:active {
+    transform: scale(0.98);
+}
+
+.auth-button:focus-visible,
+a:focus-visible {
+    outline: 2px solid var(--accent-hover);
+    outline-offset: 4px;
+}
+
+.auth-links {
+    margin-top: 22px;
+
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.8;
+    color: var(--secondary);
+}
+
+.auth-links a {
+    color: var(--accent-hover);
+    text-decoration: none;
+}
+
+.auth-links a:hover {
+    text-decoration: underline;
+}
+
+.back-link {
+    display: block;
+    margin-top: 10px;
+}
+
+.alert {
+    margin-bottom: 20px;
+    padding: 12px 14px;
+
+    font-size: 13px;
+    line-height: 1.5;
+
+    border: 1px solid;
+    border-radius: 9px;
+}
+
+.alert-error {
+    color: #ff9b96;
+    background: rgba(255, 105, 97, 0.08);
+    border-color: rgba(255, 105, 97, 0.3);
+}
+
+.alert-success {
+    color: var(--success);
+    background: rgba(105, 219, 124, 0.08);
+    border-color: rgba(105, 219, 124, 0.3);
+}
+
+.terminal-status {
+    margin-top: 26px;
+    padding-top: 18px;
+
+    border-top: 1px solid var(--border);
+
+    text-align: center;
+    font-family: "SF Mono", Menlo, Monaco, monospace;
+    font-size: 11px;
+    color: var(--success);
+}
+
+.cursor {
+    animation: blink 1.2s step-end infinite;
+}
+
+@keyframes blink {
+    50% {
+        opacity: 0;
+    }
+}
+
+.auth-footer {
+    margin-top: 22px;
+
+    text-align: center;
+    font-size: 12px;
+    color: var(--secondary);
+}
+
+@media (max-width: 480px) {
+    body {
+        padding: 16px;
+    }
+
+    .auth-content {
+        padding: 24px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
