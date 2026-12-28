@@ -46,6 +46,10 @@ public class Order {
         this.status = OrderStatus.COMPLETED;
     }
 
+    public void requireReview() {
+        this.status = OrderStatus.REVIEW_REQUIRED;
+    }
+
     public void fail() {
         this.status = OrderStatus.FAILED;
     }

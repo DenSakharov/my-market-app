@@ -52,6 +52,11 @@ public class OrderController {
                 .map(orderId ->
                         "redirect:/orders/" + orderId + "?newOrder=true")
                 .onErrorResume(ResponseStatusException.class, error -> {
+                    if (error.getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY) {
+                        return Mono.just(
+                                "redirect:/cart/items?paymentError=reviewRequired");
+                    }
+
                     if (error.getStatusCode() == HttpStatus.CONFLICT) {
                         return Mono.just(
                                 "redirect:/cart/items?paymentError=insufficient");

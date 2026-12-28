@@ -36,10 +36,19 @@ public class CartController {
     ) {
         model.addAttribute("paymentError", paymentError);
 
-        return orderRepository.findFirstByStatus(OrderStatus.PENDING)
-                .hasElement()
-                .flatMap(pending -> {
+        return Mono.zip(
+                        orderRepository.findFirstByStatus(OrderStatus.PENDING)
+                                .hasElement(),
+                        orderRepository.findFirstByStatus(OrderStatus.REVIEW_REQUIRED)
+                                .hasElement()
+                )
+                .flatMap(statuses -> {
+                    boolean pending = statuses.getT1();
+                    boolean reviewRequired = statuses.getT2();
+
                     model.addAttribute("pendingPurchase", pending);
+                    model.addAttribute("reviewRequired", reviewRequired);
+                    model.addAttribute("cartLocked", pending || reviewRequired);
 
                     return cartService.getCart()
                             .flatMap(cartDto -> {

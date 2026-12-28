@@ -365,6 +365,78 @@ class CheckoutServiceTest {
         verifyNoInteractions(paymentClientService);
     }
 
+    @Test
+    void buy_shouldRequireReviewAndBlockRetryAfterPaymentConflict() {
+        createCart();
+
+        when(paymentClientService.makePayment(
+                any(UUID.class),
+                eq(PAYMENT_AMOUNT)))
+                .thenReturn(
+                        Mono.error(new ResponseStatusException(
+                                HttpStatus.SERVICE_UNAVAILABLE
+                        )),
+                        Mono.error(new ResponseStatusException(
+                                HttpStatus.UNPROCESSABLE_ENTITY
+                        ))
+                );
+
+        // Первая попытка: платёжный сервис недоступен.
+        expectError(
+                checkoutService.buy(),
+                HttpStatus.SERVICE_UNAVAILABLE
+        );
+
+        var pendingOrder = findOnlyOrder();
+
+        assertThat(pendingOrder.getStatus())
+                .isEqualTo(OrderStatus.PENDING);
+
+        var purchaseId = pendingOrder.getPurchaseId();
+
+        // Вторая попытка: конфликт суммы платежа.
+        expectError(
+                checkoutService.buy(),
+                HttpStatus.UNPROCESSABLE_ENTITY
+        );
+
+        var reviewOrder = findOnlyOrder();
+
+        assertThat(reviewOrder.getStatus())
+                .isEqualTo(OrderStatus.REVIEW_REQUIRED);
+
+        assertThat(reviewOrder.getId())
+                .isEqualTo(pendingOrder.getId());
+
+        assertThat(reviewOrder.getPurchaseId())
+                .isEqualTo(purchaseId);
+
+        // Последующие попытки заблокированы.
+        expectError(
+                checkoutService.buy(),
+                HttpStatus.UNPROCESSABLE_ENTITY
+        );
+
+        expectError(
+                checkoutService.buy(),
+                HttpStatus.UNPROCESSABLE_ENTITY
+        );
+
+        assertThat(findOnlyOrder().getStatus())
+                .isEqualTo(OrderStatus.REVIEW_REQUIRED);
+
+        assertThat(cartItemRepository.count().block(TIMEOUT))
+                .isEqualTo(1L);
+
+        assertThat(orderRepository.count().block(TIMEOUT))
+                .isEqualTo(1L);
+
+        verify(paymentClientService, times(2))
+                .makePayment(purchaseId, PAYMENT_AMOUNT);
+
+        verifyNoMoreInteractions(paymentClientService);
+    }
+
     private Item createCart() {
         return createCart(ITEM_PRICE, ITEM_COUNT);
     }

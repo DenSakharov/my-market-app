@@ -107,8 +107,21 @@ public class CheckoutService {
         return lockCart()
                 .then(Mono.defer(() ->
                         orderRepository.findFirstByStatus(
-                                OrderStatus.PENDING)))
-                .switchIfEmpty(Mono.defer(this::createPurchase));
+                                OrderStatus.REVIEW_REQUIRED)))
+                .hasElement()
+                .flatMap(reviewRequired -> {
+                    if (reviewRequired) {
+                        return Mono.error(new ResponseStatusException(
+                                HttpStatus.UNPROCESSABLE_ENTITY,
+                                "Покупка требует проверки"
+                        ));
+                    }
+
+                    return orderRepository.findFirstByStatus(
+                                    OrderStatus.PENDING)
+                            .switchIfEmpty(
+                                    Mono.defer(this::createPurchase));
+                });
     }
 
     private Mono<Order> createPurchase() {
@@ -172,7 +185,8 @@ public class CheckoutService {
                         ResponseStatusException.class,
                         error -> {
                             if (error.getStatusCode() == HttpStatus.CONFLICT
-                                    || error.getStatusCode() == HttpStatus.BAD_REQUEST) {
+                                    || error.getStatusCode() == HttpStatus.BAD_REQUEST
+                                    || error.getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY) {
 
                                 return Mono.just(new CheckoutResult(
                                         order.getId(),
@@ -202,6 +216,16 @@ public class CheckoutService {
                         );
                     }
 
+                    if (order.getStatus() == OrderStatus.REVIEW_REQUIRED) {
+                        return Mono.just(new CheckoutResult(
+                                order.getId(),
+                                new ResponseStatusException(
+                                        HttpStatus.UNPROCESSABLE_ENTITY,
+                                        "Покупка требует проверки"
+                                )
+                        ));
+                    }
+
                     if (order.getStatus() == OrderStatus.FAILED) {
                         if (result.error() != null) {
                             return Mono.just(result);
@@ -214,7 +238,20 @@ public class CheckoutService {
                     }
 
                     if (result.error() != null) {
-                        order.fail();
+                        if (result.error().getStatusCode()
+                                == HttpStatus.UNPROCESSABLE_ENTITY) {
+
+                            order.requireReview();
+
+                            log.error(
+                                    "Payment conflict: purchaseId={}, orderId={}, amount={}",
+                                    order.getPurchaseId(),
+                                    order.getId(),
+                                    order.getTotalSum()
+                            );
+                        } else {
+                            order.fail();
+                        }
 
                         return orderRepository.save(order)
                                 .thenReturn(result);

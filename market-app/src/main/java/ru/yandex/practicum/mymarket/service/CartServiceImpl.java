@@ -8,6 +8,7 @@ import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.dto.CartDto;
 import ru.yandex.practicum.mymarket.dto.ItemDto;
+import ru.yandex.practicum.mymarket.exception.CartOverflowException;
 import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.OrderStatus;
@@ -37,19 +38,23 @@ public class CartServiceImpl implements CartService {
                 .switchIfEmpty(Mono.error(
                         new IllegalStateException("Cart lock is missing")
                 ))
-                .then(orderRepository
-                        .findFirstByStatus(OrderStatus.PENDING)
-                        .hasElement())
+                .then(Mono.defer(() ->
+                        orderRepository.findFirstByStatus(OrderStatus.PENDING)
+                                .switchIfEmpty(Mono.defer(() ->
+                                        orderRepository.findFirstByStatus(
+                                                OrderStatus.REVIEW_REQUIRED)))
+                                .hasElement()))
                 .flatMap(pending -> {
                     if (pending) {
                         return Mono.error(new ResponseStatusException(
                                 HttpStatus.CONFLICT,
-                                "Сначала завершите текущую покупку"
+                                "Текущая покупка не завершена или требует проверки"
                         ));
                     }
 
                     return switch (action) {
-                        case PLUS -> incrementItem(itemId);
+                        case PLUS -> validateCartIncrement(itemId)
+                                .then(Mono.defer(() -> incrementItem(itemId)));
                         case MINUS -> decrementItem(itemId);
                         case DELETE -> deleteItem(itemId);
                     };
@@ -123,5 +128,28 @@ public class CartServiceImpl implements CartService {
                         item.getPrice(),
                         cartItem.getCount()
                 ));
+    }
+
+    private Mono<Void> validateCartIncrement(Long itemId) {
+        return getCart()
+                .flatMap(cart -> itemService.findFreshById(itemId)
+                        .switchIfEmpty(Mono.error(
+                                new ResponseStatusException(
+                                        HttpStatus.NOT_FOUND,
+                                        "Товар не найден"
+                                )
+                        ))
+                        .flatMap(item -> {
+                            try {
+                                Math.addExact(
+                                        cart.total(),
+                                        item.getPrice()
+                                );
+
+                                return Mono.<Void>empty();
+                            } catch (ArithmeticException e) {
+                                return Mono.error(new CartOverflowException(e));
+                            }
+                        }));
     }
 }

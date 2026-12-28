@@ -10,6 +10,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
+import ru.yandex.practicum.mymarket.exception.CartOverflowException;
 import ru.yandex.practicum.mymarket.model.CartAction;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
@@ -242,6 +243,63 @@ class CartServiceIntegrationTest {
 
         StepVerifier.create(
                         cartItemRepository.findByItemId(itemId))
+                .verifyComplete();
+    }
+
+    @Test
+    void updateCart_shouldRejectOverflowAndKeepCartAccessible() {
+        // Arrange
+        cartItemRepository.deleteAll().block();
+
+        var item = testData.createItem();
+
+        itemId = itemRepository.save(
+                testData.createItem(
+                        item.getTitle(),
+                        item.getDescription(),
+                        item.getImage(),
+                        item.getImageContentType(),
+                        Long.MAX_VALUE
+                )
+        ).block().getId();
+
+        // Act: первое добавление
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.PLUS))
+                .verifyComplete();
+
+        // Act & Assert: повторное добавление отклоняется
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.PLUS))
+                .expectError(CartOverflowException.class)
+                .verify();
+
+        // Assert: количество в БД не изменилось
+        StepVerifier.create(
+                        cartItemRepository.findByItemId(itemId))
+                .assertNext(cartItem ->
+                        assertThat(cartItem.getCount()).isEqualTo(1))
+                .verifyComplete();
+
+        // Assert: корзина остаётся доступной
+        StepVerifier.create(cartService.getCart())
+                .assertNext(cart -> {
+                    assertThat(cart.total()).isEqualTo(Long.MAX_VALUE);
+                    assertThat(cart.items()).hasSize(1);
+                })
+                .verifyComplete();
+
+        // Act: удаление товара
+        StepVerifier.create(
+                        cartService.updateCart(itemId, CartAction.DELETE))
+                .verifyComplete();
+
+        // Assert: корзина пуста
+        StepVerifier.create(cartService.getCart())
+                .assertNext(cart -> {
+                    assertThat(cart.items()).isEmpty();
+                    assertThat(cart.total()).isZero();
+                })
                 .verifyComplete();
     }
 

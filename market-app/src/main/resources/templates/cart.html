@@ -42,7 +42,7 @@
                                         class="btn btn-outline-secondary"
                                         name="action"
                                         value="MINUS"
-                                        th:disabled="${pendingPurchase}">-</button>
+                                        th:disabled="${cartLocked}">-</button>
 
                                 <span th:text="${item.count()}"></span>
 
@@ -50,13 +50,13 @@
                                         class="btn btn-outline-secondary"
                                         name="action"
                                         value="PLUS"
-                                        th:disabled="${pendingPurchase}">+</button>
+                                        th:disabled="${cartLocked}">+</button>
 
                                 <button type="submit"
                                         class="btn btn-danger ms-auto bi bi-trash"
                                         name="action"
                                         value="DELETE"
-                                        th:disabled="${pendingPurchase}"></button>
+                                        th:disabled="${cartLocked}"></button>
                             </div>
                         </form>
                     </div>
@@ -88,35 +88,49 @@
                     Попробуйте позже.
                 </div>
 
-                <div th:if="${!pendingPurchase and paymentAvailable and !sufficientFunds and paymentError != 'insufficient'}"
+                <div th:if="${!cartLocked and paymentAvailable and !sufficientFunds and paymentError != 'insufficient'}"
                      class="alert alert-warning">
                     Недостаточно средств для покупки.
                 </div>
 
-                <div th:if="${pendingPurchase}"
+                <div th:if="${pendingPurchase and !reviewRequired}"
                      class="alert alert-warning">
                     Обнаружена незавершённая покупка.
                     Повторите оформление заказа.
                     Повторного списания средств не произойдёт.
                 </div>
 
-                <div th:if="${!pendingPurchase and !items.isEmpty() and !validCart}"
+                <div th:if="${reviewRequired}"
+                     class="alert alert-danger">
+                    Обнаружен конфликт платёжных данных.
+                    Покупка требует проверки.
+                    Повторная оплата недоступна.
+                    Обратитесь в службу поддержки.
+                </div>
+
+                <div th:if="${!cartLocked and !items.isEmpty() and !validCart}"
                      class="alert alert-danger">
                     В корзине есть товары с некорректной ценой
                     или количеством.
                 </div>
 
+                <div th:if="${paymentError == 'cartOverflow'}"
+                     class="alert alert-danger">
+                    Не удалось добавить товар: сумма корзины слишком большая.
+                </div>
+
                 <form action="/buy" method="post"
-                      th:if="${pendingPurchase or !items.isEmpty()}">
+                      th:if="${cartLocked or !items.isEmpty()}">
 
                     <div class="hstack gap-3">
                         <h2 th:text="'Итого: ' + ${total} + ' руб.'"></h2>
 
                         <button type="submit"
                                 class="btn btn-warning ms-auto"
-                                th:disabled="${!pendingPurchase and
-                                    (!paymentAvailable or !sufficientFunds or !validCart)}"
-                                th:text="${pendingPurchase ? 'Завершить покупку' : 'Купить'}">
+                                th:disabled="${reviewRequired or !paymentAvailable or
+                                    (!pendingPurchase and (!sufficientFunds or !validCart))}"
+                                th:text="${reviewRequired ? 'Покупка требует проверки' :
+                                    (pendingPurchase ? 'Завершить покупку' : 'Купить')}">
                         </button>
                     </div>
 
