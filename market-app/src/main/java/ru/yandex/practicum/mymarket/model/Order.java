@@ -11,6 +11,8 @@ public class Order {
     @Id
     private Long id;
 
+    private Long userId;
+
     private long totalSum;
 
     private UUID purchaseId;
@@ -20,7 +22,8 @@ public class Order {
     protected Order() {
     }
 
-    public Order(long totalSum) {
+    public Order(Long userId, long totalSum) {
+        this.userId = userId;
         this.totalSum = totalSum;
         this.purchaseId = UUID.randomUUID();
         this.status = OrderStatus.PENDING;
@@ -28,6 +31,10 @@ public class Order {
 
     public Long getId() {
         return id;
+    }
+
+    public Long getUserId() {
+        return userId;
     }
 
     public long getTotalSum() {

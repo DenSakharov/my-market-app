@@ -21,9 +21,11 @@ import ru.yandex.practicum.mymarket.repository.ItemRepository;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Service
 public class ItemServiceImpl implements ItemService {
+
     private final ItemRepository itemRepository;
     private final CartItemRepository cartItemRepository;
     private final ImageValidationService imageValidationService;
@@ -35,7 +37,8 @@ public class ItemServiceImpl implements ItemService {
             CartItemRepository cartItemRepository,
             ImageValidationService imageValidationService,
             ItemCacheService itemCacheService,
-            @Value("${app.image.max-size}") DataSize maxImageSize) {
+            @Value("${app.image.max-size}") DataSize maxImageSize
+    ) {
         this.itemRepository = itemRepository;
         this.cartItemRepository = cartItemRepository;
         this.imageValidationService = imageValidationService;
@@ -48,8 +51,9 @@ public class ItemServiceImpl implements ItemService {
             String search,
             ItemSort sort,
             int pageNumber,
-            int pageSize) {
-
+            int pageSize,
+            Optional<Long> userId
+    ) {
         Sort itemSort = switch (sort) {
             case ALPHA -> Sort.by("title").ascending();
             case PRICE -> Sort.by("price").ascending();
@@ -83,7 +87,7 @@ public class ItemServiceImpl implements ItemService {
                             .map(ItemDto::id)
                             .toList();
 
-                    return getItemCounts(itemIds)
+                    return getItemCounts(userId, itemIds)
                             .map(counts -> {
                                 List<ItemDto> items = cachedPage.items()
                                         .stream()
@@ -126,9 +130,12 @@ public class ItemServiceImpl implements ItemService {
     }
 
     @Override
-    public Mono<ItemDto> findItemDtoById(Long id) {
+    public Mono<ItemDto> findItemDtoById(
+            Long id,
+            Optional<Long> userId
+    ) {
         return findById(id)
-                .flatMap(this::toItemDto);
+                .flatMap(item -> toItemDto(item, userId));
     }
 
     @Override
@@ -152,8 +159,11 @@ public class ItemServiceImpl implements ItemService {
                 .then(Mono.defer(itemCacheService::invalidatePages));
     }
 
-    private Mono<ItemDto> toItemDto(Item item) {
-        return getItemCount(item.getId())
+    private Mono<ItemDto> toItemDto(
+            Item item,
+            Optional<Long> userId
+    ) {
+        return getItemCount(userId, item.getId())
                 .map(count -> new ItemDto(
                         item.getId(),
                         item.getTitle(),
@@ -164,21 +174,33 @@ public class ItemServiceImpl implements ItemService {
                 ));
     }
 
-    private Mono<Integer> getItemCount(Long itemId) {
-        return cartItemRepository.findByItemId(itemId)
+    private Mono<Integer> getItemCount(
+            Optional<Long> userId,
+            Long itemId
+    ) {
+        if (userId.isEmpty()) {
+            return Mono.just(0);
+        }
+
+        return cartItemRepository
+                .findByUserIdAndItemId(userId.get(), itemId)
                 .map(CartItem::getCount)
                 .defaultIfEmpty(0);
     }
 
     private Mono<Map<Long, Integer>> getItemCounts(
-            List<Long> itemIds) {
-
-        if (itemIds.isEmpty()) {
+            Optional<Long> userId,
+            List<Long> itemIds
+    ) {
+        if (userId.isEmpty() || itemIds.isEmpty()) {
             return Mono.just(Map.of());
         }
 
         return cartItemRepository
-                .findAllByItemIdIn(itemIds)
+                .findAllByUserIdAndItemIdIn(
+                        userId.get(),
+                        itemIds
+                )
                 .collectMap(
                         CartItem::getItemId,
                         CartItem::getCount
@@ -188,14 +210,16 @@ public class ItemServiceImpl implements ItemService {
     private Mono<byte[]> readImage(FilePart image) {
         if (image == null) {
             return Mono.error(
-                    new IllegalArgumentException("Выберите файл изображения")
+                    new IllegalArgumentException(
+                            "Выберите файл изображения")
             );
         }
 
         return DataBufferUtils.join(image.content(), maxImageSize)
                 .map(buffer -> {
                     try {
-                        byte[] bytes = new byte[buffer.readableByteCount()];
+                        byte[] bytes =
+                                new byte[buffer.readableByteCount()];
                         buffer.read(bytes);
                         return bytes;
                     } finally {
@@ -203,7 +227,8 @@ public class ItemServiceImpl implements ItemService {
                     }
                 })
                 .switchIfEmpty(Mono.error(() ->
-                        new IllegalArgumentException("Выберите файл изображения")
+                        new IllegalArgumentException(
+                                "Выберите файл изображения")
                 ));
     }
 

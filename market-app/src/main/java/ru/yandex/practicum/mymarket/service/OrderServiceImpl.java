@@ -36,17 +36,22 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     @Transactional(readOnly = true)
-    public Flux<OrderDto> findAll() {
+    public Flux<OrderDto> findAll(Long userId) {
         return orderRepository
-                .findAllByStatus(OrderStatus.COMPLETED)
+                .findAllByUserIdAndStatus(
+                        userId,
+                        OrderStatus.COMPLETED)
                 .concatMap(this::toDto);
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Mono<OrderDto> findById(Long id) {
+    public Mono<OrderDto> findById(Long userId, Long id) {
         return orderRepository
-                .findByIdAndStatus(id, OrderStatus.COMPLETED)
+                .findByIdAndUserIdAndStatus(
+                        id,
+                        userId,
+                        OrderStatus.COMPLETED)
                 .flatMap(this::toDto)
                 .switchIfEmpty(Mono.error(
                         new ResponseStatusException(
@@ -56,8 +61,8 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    public Mono<Long> buy() {
-        return checkoutService.buy();
+    public Mono<Long> buy(Long userId) {
+        return checkoutService.buy(userId);
     }
 
     private Mono<OrderDto> toDto(Order order) {

@@ -9,12 +9,24 @@ import ru.yandex.practicum.mymarket.model.OrderStatus;
 public interface OrderRepository
         extends ReactiveCrudRepository<Order, Long> {
 
-    Flux<Order> findAllByStatus(OrderStatus status);
-
-    Mono<Order> findByIdAndStatus(
-            Long id,
+    Flux<Order> findAllByUserIdAndStatus(
+            Long userId,
             OrderStatus status
     );
 
-    Mono<Order> findFirstByStatus(OrderStatus status);
+    Mono<Order> findByIdAndUserIdAndStatus(
+            Long id,
+            Long userId,
+            OrderStatus status
+    );
+
+    Mono<Order> findFirstByUserIdAndStatus(
+            Long userId,
+            OrderStatus status
+    );
+
+    Mono<Order> findByIdAndUserId(
+            Long id,
+            Long userId
+    );
 }

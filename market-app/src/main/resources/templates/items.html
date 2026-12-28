@@ -18,12 +18,35 @@
         <div class="row p-2">
             <div class="col">
                 <div class="hstack gap-3">
+
                     <h2>
                         <span class="badge text-bg-success">Витрина магазина</span>
                     </h2>
-                    <a href="/items/new" class="btn btn-secondary ms-auto bi bi-file-earmark-text"> Создать</a>
-                    <a href="/orders" class="btn btn-secondary bi bi-file-earmark-text"> Заказы</a>
-                    <a href="/cart/items" class="btn btn-secondary bi bi-cart4"> Корзина</a>
+
+                    <a th:if="${authenticated}"
+                       href="/items/new"
+                       class="btn btn-secondary ms-auto bi bi-file-earmark-text"> Создать</a>
+
+                    <a th:if="${authenticated}"
+                       href="/orders"
+                       class="btn btn-secondary bi bi-file-earmark-text"> Заказы</a>
+
+                    <a th:if="${authenticated}"
+                       href="/cart/items"
+                       class="btn btn-secondary bi bi-cart4"> Корзина</a>
+
+                    <a th:if="${authenticated}"
+                       th:href="@{/logout}"
+                       class="btn btn-outline-danger">Выйти</a>
+
+                    <a th:unless="${authenticated}"
+                       th:href="@{/login}"
+                       class="btn btn-primary ms-auto">Войти</a>
+
+                    <a th:unless="${authenticated}"
+                       th:href="@{/register}"
+                       class="btn btn-outline-primary">Регистрация</a>
+
                 </div>
             </div>
         </div>
@@ -81,7 +104,10 @@
 
                         <p class="card-text" th:text="${item.description()}"></p>
 
-                        <form method="post" th:action="@{/items}">
+                        <form th:if="${authenticated}"
+                              method="post"
+                              th:action="@{/items}">
+
                             <div class="hstack gap-3">
                                 <input type="hidden" name="id" th:value="${item.id()}">
                                 <input type="hidden" name="search" th:value="${search}">
@@ -108,6 +134,13 @@
                                         th:if="${item.count() == 0}"></button>
                             </div>
                         </form>
+
+                        <a th:unless="${authenticated}"
+                           th:href="@{/login}"
+                           class="btn btn-outline-primary">
+                            Войдите для покупки
+                        </a>
+
                     </div>
                 </div>
             </div>

@@ -24,7 +24,8 @@ public class CartServiceImpl implements CartService {
 
     public CartServiceImpl(
             CartItemRepository cartItemRepository,
-            ItemService itemService, OrderRepository orderRepository
+            ItemService itemService,
+            OrderRepository orderRepository
     ) {
         this.cartItemRepository = cartItemRepository;
         this.itemService = itemService;
@@ -33,15 +34,22 @@ public class CartServiceImpl implements CartService {
 
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
-    public Mono<Void> updateCart(Long itemId, CartAction action) {
-        return cartItemRepository.lockCart()
+    public Mono<Void> updateCart(
+            Long userId,
+            Long itemId,
+            CartAction action
+    ) {
+        return cartItemRepository.lockCart(userId)
                 .switchIfEmpty(Mono.error(
                         new IllegalStateException("Cart lock is missing")
                 ))
                 .then(Mono.defer(() ->
-                        orderRepository.findFirstByStatus(OrderStatus.PENDING)
+                        orderRepository.findFirstByUserIdAndStatus(
+                                        userId,
+                                        OrderStatus.PENDING)
                                 .switchIfEmpty(Mono.defer(() ->
-                                        orderRepository.findFirstByStatus(
+                                        orderRepository.findFirstByUserIdAndStatus(
+                                                userId,
                                                 OrderStatus.REVIEW_REQUIRED)))
                                 .hasElement()))
                 .flatMap(pending -> {
@@ -53,18 +61,19 @@ public class CartServiceImpl implements CartService {
                     }
 
                     return switch (action) {
-                        case PLUS -> validateCartIncrement(itemId)
-                                .then(Mono.defer(() -> incrementItem(itemId)));
-                        case MINUS -> decrementItem(itemId);
-                        case DELETE -> deleteItem(itemId);
+                        case PLUS -> validateCartIncrement(userId, itemId)
+                                .then(Mono.defer(() ->
+                                        incrementItem(userId, itemId)));
+                        case MINUS -> decrementItem(userId, itemId);
+                        case DELETE -> deleteItem(userId, itemId);
                     };
                 });
     }
 
     @Override
     @Transactional(readOnly = true)
-    public Mono<CartDto> getCart() {
-        return cartItemRepository.findAll()
+    public Mono<CartDto> getCart(Long userId) {
+        return cartItemRepository.findAllByUserId(userId)
                 .concatMap(this::toItemDto)
                 .collectList()
                 .map(itemDtos -> {
@@ -86,8 +95,11 @@ public class CartServiceImpl implements CartService {
                 });
     }
 
-    private Mono<Void> incrementItem(Long itemId) {
-        return cartItemRepository.incrementItem(itemId)
+    private Mono<Void> incrementItem(
+            Long userId,
+            Long itemId
+    ) {
+        return cartItemRepository.incrementItem(userId, itemId)
                 .flatMap(updated -> {
                     if (updated == 1) {
                         return Mono.<Void>empty();
@@ -95,13 +107,17 @@ public class CartServiceImpl implements CartService {
 
                     return itemService.findFreshById(itemId)
                             .flatMap(item -> cartItemRepository.save(
-                                    new CartItem(itemId)))
+                                    new CartItem(userId, itemId)))
                             .then();
                 });
     }
 
-    private Mono<Void> decrementItem(Long itemId) {
-        return cartItemRepository.findByItemIdForUpdate(itemId)
+    private Mono<Void> decrementItem(
+            Long userId,
+            Long itemId
+    ) {
+        return cartItemRepository
+                .findByItemIdForUpdate(userId, itemId)
                 .flatMap(cartItem -> {
                     if (cartItem.getCount() == 1) {
                         return cartItemRepository.delete(cartItem);
@@ -113,8 +129,12 @@ public class CartServiceImpl implements CartService {
                 });
     }
 
-    private Mono<Void> deleteItem(Long itemId) {
-        return cartItemRepository.findByItemId(itemId)
+    private Mono<Void> deleteItem(
+            Long userId,
+            Long itemId
+    ) {
+        return cartItemRepository
+                .findByUserIdAndItemId(userId, itemId)
                 .flatMap(cartItemRepository::delete);
     }
 
@@ -130,8 +150,11 @@ public class CartServiceImpl implements CartService {
                 ));
     }
 
-    private Mono<Void> validateCartIncrement(Long itemId) {
-        return getCart()
+    private Mono<Void> validateCartIncrement(
+            Long userId,
+            Long itemId
+    ) {
+        return getCart(userId)
                 .flatMap(cart -> itemService.findFreshById(itemId)
                         .switchIfEmpty(Mono.error(
                                 new ResponseStatusException(
@@ -148,7 +171,9 @@ public class CartServiceImpl implements CartService {
 
                                 return Mono.<Void>empty();
                             } catch (ArithmeticException e) {
-                                return Mono.error(new CartOverflowException(e));
+                                return Mono.error(
+                                        new CartOverflowException(e)
+                                );
                             }
                         }));
     }

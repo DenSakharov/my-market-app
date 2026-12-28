@@ -67,14 +67,14 @@ public class CheckoutService {
         );
     }
 
-    public Mono<Long> buy() {
+    public Mono<Long> buy(Long userId) {
         return transaction.transactional(
-                        Mono.defer(this::preparePurchase))
+                        Mono.defer(() -> preparePurchase(userId)))
                 .flatMap(this::pay)
                 .flatMap(result ->
                         transaction.transactional(
                                         Mono.defer(() ->
-                                                finishPurchase(result)))
+                                                finishPurchase(userId, result)))
                                 .onErrorMap(
                                         error -> !(error instanceof
                                                 ResponseStatusException),
@@ -96,17 +96,18 @@ public class CheckoutService {
                         : Mono.error(result.error()));
     }
 
-    private Mono<Integer> lockCart() {
-        return cartItemRepository.lockCart()
+    private Mono<Long> lockCart(Long userId) {
+        return cartItemRepository.lockCart(userId)
                 .switchIfEmpty(Mono.error(
                         new IllegalStateException("Cart lock is missing")
                 ));
     }
 
-    private Mono<Order> preparePurchase() {
-        return lockCart()
+    private Mono<Order> preparePurchase(Long userId) {
+        return lockCart(userId)
                 .then(Mono.defer(() ->
-                        orderRepository.findFirstByStatus(
+                        orderRepository.findFirstByUserIdAndStatus(
+                                userId,
                                 OrderStatus.REVIEW_REQUIRED)))
                 .hasElement()
                 .flatMap(reviewRequired -> {
@@ -117,15 +118,17 @@ public class CheckoutService {
                         ));
                     }
 
-                    return orderRepository.findFirstByStatus(
+                    return orderRepository.findFirstByUserIdAndStatus(
+                                    userId,
                                     OrderStatus.PENDING)
                             .switchIfEmpty(
-                                    Mono.defer(this::createPurchase));
+                                    Mono.defer(() ->
+                                            createPurchase(userId)));
                 });
     }
 
-    private Mono<Order> createPurchase() {
-        return cartItemRepository.findAllForUpdate()
+    private Mono<Order> createPurchase(Long userId) {
+        return cartItemRepository.findAllForUpdate(userId)
                 .switchIfEmpty(Flux.error(
                         new ResponseStatusException(
                                 HttpStatus.BAD_REQUEST,
@@ -143,7 +146,8 @@ public class CheckoutService {
                 .flatMap(positions -> {
                     long totalSum = calculateTotalSum(positions);
 
-                    return orderRepository.save(new Order(totalSum))
+                    return orderRepository
+                            .save(new Order(userId, totalSum))
                             .flatMap(order -> {
                                 var orderItems = positions.stream()
                                         .map(position -> new OrderItem(
@@ -201,11 +205,14 @@ public class CheckoutService {
     }
 
     private Mono<CheckoutResult> finishPurchase(
+            Long userId,
             CheckoutResult result
     ) {
-        return lockCart()
+        return lockCart(userId)
                 .then(Mono.defer(() ->
-                        orderRepository.findById(result.orderId())))
+                        orderRepository.findByIdAndUserId(
+                                result.orderId(),
+                                userId)))
                 .switchIfEmpty(Mono.error(
                         new IllegalStateException("Purchase attempt is missing")
                 ))
@@ -244,7 +251,8 @@ public class CheckoutService {
                             order.requireReview();
 
                             log.error(
-                                    "Payment conflict: purchaseId={}, orderId={}, amount={}",
+                                    "Payment conflict: userId={}, purchaseId={}, orderId={}, amount={}",
+                                    userId,
                                     order.getPurchaseId(),
                                     order.getId(),
                                     order.getTotalSum()
@@ -260,8 +268,8 @@ public class CheckoutService {
                     order.complete();
 
                     return orderRepository.save(order)
-                            .then(Mono.defer(
-                                    cartItemRepository::deleteAll))
+                            .then(Mono.defer(() ->
+                                    cartItemRepository.deleteAllByUserId(userId)))
                             .thenReturn(result);
                 });
     }

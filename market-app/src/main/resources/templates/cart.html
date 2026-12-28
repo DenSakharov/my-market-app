@@ -13,11 +13,18 @@
         <div class="row p-2">
             <div class="col">
                 <div class="hstack gap-3">
+
                     <h2>
                         <span class="badge text-bg-success">Витрина магазина</span>
                     </h2>
+
                     <a href="/orders" class="btn btn-secondary ms-auto bi bi-file-earmark-text"> Заказы</a>
+
                     <a href="/items" class="btn btn-secondary bi bi-arrow-left-square"> Главная</a>
+
+                    <a th:href="@{/logout}"
+                       class="btn btn-outline-danger">Выйти</a>
+
                 </div>
             </div>
         </div>
@@ -119,7 +126,7 @@
                     Не удалось добавить товар: сумма корзины слишком большая.
                 </div>
 
-                <form action="/buy" method="post"
+                <form th:action="@{/buy}" method="post"
                       th:if="${cartLocked or !items.isEmpty()}">
 
                     <div class="hstack gap-3">

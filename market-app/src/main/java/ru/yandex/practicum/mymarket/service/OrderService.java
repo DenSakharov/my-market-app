@@ -6,9 +6,9 @@ import ru.yandex.practicum.mymarket.dto.OrderDto;
 
 public interface OrderService {
 
-    Flux<OrderDto> findAll();
+    Flux<OrderDto> findAll(Long userId);
 
-    Mono<OrderDto> findById(Long id);
+    Mono<OrderDto> findById(Long userId, Long id);
 
-    Mono<Long> buy();
+    Mono<Long> buy(Long userId);
 }

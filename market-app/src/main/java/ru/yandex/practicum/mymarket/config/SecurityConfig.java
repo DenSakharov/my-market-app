@@ -56,7 +56,10 @@ public class SecurityConfig {
         return http
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/login", "/register").permitAll()
-                        .pathMatchers("/css/**", "/js/**").permitAll()
+                        .pathMatchers(HttpMethod.GET,
+                                "/css/**",
+                                "/js/**",
+                                "/images/**").permitAll()
                         .pathMatchers("/items/new").authenticated()
                         .pathMatchers(HttpMethod.GET,
                                 "/", "/items", "/items/**").permitAll()

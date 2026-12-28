@@ -9,20 +9,27 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
+import ru.yandex.practicum.mymarket.service.CurrentUserService;
 import ru.yandex.practicum.mymarket.service.OrderService;
 
 @Controller
 public class OrderController {
 
     private final OrderService orderService;
+    private final CurrentUserService currentUserService;
 
-    public  OrderController(OrderService orderService) {
+    public OrderController(
+            OrderService orderService,
+            CurrentUserService currentUserService
+    ) {
         this.orderService = orderService;
+        this.currentUserService = currentUserService;
     }
 
     @GetMapping("/orders")
     public Mono<String> getOrders(Model model) {
-        return orderService.findAll()
+        return currentUserService.requireUserId()
+                .flatMapMany(orderService::findAll)
                 .collectList()
                 .map(orderDtos -> {
                     model.addAttribute("orders", orderDtos);
@@ -37,7 +44,9 @@ public class OrderController {
             @RequestParam(defaultValue = "false") boolean newOrder,
             Model model
     ) {
-        return orderService.findById(id)
+        return currentUserService.requireUserId()
+                .flatMap(userId ->
+                        orderService.findById(userId, id))
                 .map(orderDto -> {
                     model.addAttribute("order", orderDto);
                     model.addAttribute("newOrder", newOrder);
@@ -48,11 +57,13 @@ public class OrderController {
 
     @PostMapping("/buy")
     public Mono<String> buyOrder() {
-        return orderService.buy()
+        return currentUserService.requireUserId()
+                .flatMap(orderService::buy)
                 .map(orderId ->
                         "redirect:/orders/" + orderId + "?newOrder=true")
                 .onErrorResume(ResponseStatusException.class, error -> {
-                    if (error.getStatusCode() == HttpStatus.UNPROCESSABLE_ENTITY) {
+                    if (error.getStatusCode()
+                            == HttpStatus.UNPROCESSABLE_ENTITY) {
                         return Mono.just(
                                 "redirect:/cart/items?paymentError=reviewRequired");
                     }
