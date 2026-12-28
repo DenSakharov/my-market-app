@@ -10,10 +10,14 @@ import org.springframework.security.core.userdetails.User;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.authentication.RedirectServerAuthenticationSuccessHandler;
 import org.springframework.security.web.server.authentication.logout.DelegatingServerLogoutHandler;
+import org.springframework.security.web.server.authentication.logout.RedirectServerLogoutSuccessHandler;
 import org.springframework.security.web.server.authentication.logout.SecurityContextServerLogoutHandler;
 import org.springframework.security.web.server.authentication.logout.WebSessionServerLogoutHandler;
 import ru.yandex.practicum.mymarket.repository.UserRepository;
+
+import java.net.URI;
 
 @Configuration
 @EnableWebFluxSecurity
@@ -40,6 +44,15 @@ public class SecurityConfig {
     public SecurityWebFilterChain securityWebFilterChain(
             ServerHttpSecurity http) {
 
+        var loginSuccessHandler =
+                new RedirectServerAuthenticationSuccessHandler("/items");
+
+        var logoutSuccessHandler =
+                new RedirectServerLogoutSuccessHandler();
+
+        logoutSuccessHandler.setLogoutSuccessUrl(
+                URI.create("/login?logout"));
+
         return http
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/login", "/register").permitAll()
@@ -49,13 +62,19 @@ public class SecurityConfig {
                                 "/", "/items", "/items/**").permitAll()
                         .anyExchange().authenticated()
                 )
-                .formLogin(form -> {})
-                .logout(logout -> logout.logoutHandler(
-                        new DelegatingServerLogoutHandler(
-                                new SecurityContextServerLogoutHandler(),
-                                new WebSessionServerLogoutHandler()
+                .formLogin(form -> form
+                        .loginPage("/login")
+                        .authenticationSuccessHandler(loginSuccessHandler)
+                )
+                .logout(logout -> logout
+                        .logoutHandler(
+                                new DelegatingServerLogoutHandler(
+                                        new SecurityContextServerLogoutHandler(),
+                                        new WebSessionServerLogoutHandler()
+                                )
                         )
-                ))
+                        .logoutSuccessHandler(logoutSuccessHandler)
+                )
                 .build();
     }
 }
