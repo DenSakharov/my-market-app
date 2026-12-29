@@ -2,17 +2,28 @@
   "openapi": "3.0.3",
   "info": {
     "title": "MyMarket Payment API",
-    "description": "API for user balance checking and payment processing",
-    "version": "2.0.0"
+    "description": "Internal service-to-service API for user balance checking and idempotent payment processing. The calling service obtains a JWT access token from Keycloak using the OAuth2 Client Credentials grant. The payment service validates the token signature, expiration, issuer, audience (payment-service) and authorized party (market-app).",
+    "version": "2.1.0"
   },
   "servers": [
     {
-      "url": "http://localhost:8081"
+      "url": "http://localhost:8081",
+      "description": "Local development"
+    },
+    {
+      "url": "http://payment-service:8081",
+      "description": "Internal Docker Compose network"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
     }
   ],
   "tags": [
     {
-      "name": "Payment"
+      "name": "Payment",
+      "description": "User payment account operations"
     }
   ],
   "paths": {
@@ -21,12 +32,13 @@
         "tags": ["Payment"],
         "operationId": "getBalance",
         "summary": "Get user balance",
+        "description": "Returns the balance of the specified user account. If the account does not exist, it is initialized with the configured initial balance.",
         "parameters": [
           {
             "name": "userId",
             "in": "query",
             "required": true,
-            "description": "User account identifier",
+            "description": "User account identifier supplied by the authenticated market service.",
             "schema": {
               "type": "integer",
               "format": "int64",
@@ -47,6 +59,9 @@
           },
           "400": {
             "description": "Invalid or missing user identifier"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
           }
         }
       }
@@ -56,6 +71,7 @@
         "tags": ["Payment"],
         "operationId": "makePayment",
         "summary": "Process user payment",
+        "description": "Processes a payment against the specified user account. The purchase identifier is globally unique and provides idempotency. Repeating a request with the same purchase identifier, user identifier and amount returns the previously recorded outcome without charging the account again. Reusing a purchase identifier with a different user or amount is rejected.",
         "requestBody": {
           "required": true,
           "content": {
@@ -68,7 +84,7 @@
         },
         "responses": {
           "200": {
-            "description": "Payment completed",
+            "description": "Payment completed or previously successful payment replayed",
             "content": {
               "application/json": {
                 "schema": {
@@ -80,8 +96,11 @@
           "400": {
             "description": "Invalid user identifier, purchase identifier or payment amount"
           },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
           "409": {
-            "description": "Insufficient funds"
+            "description": "Insufficient funds or replay of a previously rejected payment. The rejected outcome is persisted for the purchase identifier."
           },
           "422": {
             "description": "Purchase identifier was already used with a different user or amount"
@@ -91,6 +110,27 @@
     }
   },
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "JWT access token obtained from Keycloak using OAuth2 Client Credentials. Required audience: payment-service. Required authorized party (azp): market-app."
+      }
+    },
+    "responses": {
+      "Unauthorized": {
+        "description": "Missing, malformed, expired or otherwise invalid JWT access token",
+        "headers": {
+          "WWW-Authenticate": {
+            "description": "Bearer authentication challenge",
+            "schema": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
     "schemas": {
       "BalanceResponse": {
         "type": "object",
@@ -98,7 +138,8 @@
         "properties": {
           "balance": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Current account balance"
           }
         }
       },
@@ -110,17 +151,18 @@
             "type": "integer",
             "format": "int64",
             "minimum": 1,
-            "description": "User account identifier"
+            "description": "User account identifier supplied by the authenticated market service"
           },
           "purchaseId": {
             "type": "string",
             "format": "uuid",
-            "description": "Stable purchase attempt identifier"
+            "description": "Globally unique and stable purchase attempt identifier. Must remain unchanged when retrying the same payment."
           },
           "amount": {
             "type": "number",
             "minimum": 0,
-            "exclusiveMinimum": true
+            "exclusiveMinimum": true,
+            "description": "Positive payment amount. Must remain unchanged when retrying the same payment."
           }
         }
       },
@@ -129,11 +171,13 @@
         "required": ["success", "balance"],
         "properties": {
           "success": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "Whether the payment was successfully completed"
           },
           "balance": {
             "type": "number",
-            "minimum": 0
+            "minimum": 0,
+            "description": "Recorded account balance immediately after the original payment. Replayed requests return the same recorded balance."
           }
         }
       }
