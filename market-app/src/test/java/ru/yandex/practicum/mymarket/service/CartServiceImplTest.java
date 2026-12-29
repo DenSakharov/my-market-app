@@ -27,6 +27,7 @@ import static org.springframework.http.HttpStatus.*;
 @ExtendWith(MockitoExtension.class)
 class CartServiceImplTest {
 
+    private static final Long USER_ID = TestDataFactory.USER_ID;
     private static final Long ITEM_ID = 1L;
 
     private final TestDataFactory testData =
@@ -46,13 +47,13 @@ class CartServiceImplTest {
 
     @BeforeEach
     void setUp() {
-        lenient().when(cartItemRepository.lockCart())
-                .thenReturn(Mono.just(1));
+        lenient().when(cartItemRepository.lockCart(USER_ID))
+                .thenReturn(Mono.just(USER_ID));
 
-        lenient().when(orderRepository.findFirstByStatus(OrderStatus.PENDING))
+        lenient().when(orderRepository.findFirstByUserIdAndStatus(USER_ID, OrderStatus.PENDING))
                 .thenReturn(Mono.empty());
 
-        lenient().when(orderRepository.findFirstByStatus(OrderStatus.REVIEW_REQUIRED))
+        lenient().when(orderRepository.findFirstByUserIdAndStatus(USER_ID, OrderStatus.REVIEW_REQUIRED))
                 .thenReturn(Mono.empty());
     }
 
@@ -61,10 +62,10 @@ class CartServiceImplTest {
         // Arrange
         Item item = testData.createItem(ITEM_ID);
 
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllByUserId(USER_ID))
                 .thenReturn(Flux.empty());
 
-        when(cartItemRepository.incrementItem(ITEM_ID))
+        when(cartItemRepository.incrementItem(USER_ID, ITEM_ID))
                 .thenReturn(Mono.just(0));
 
         when(itemService.findFreshById(ITEM_ID))
@@ -76,18 +77,19 @@ class CartServiceImplTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.PLUS))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.PLUS))
                 .verifyComplete();
 
         // Assert
         ArgumentCaptor<CartItem> captor =
                 ArgumentCaptor.forClass(CartItem.class);
 
-        verify(cartItemRepository).incrementItem(ITEM_ID);
+        verify(cartItemRepository).incrementItem(USER_ID, ITEM_ID);
         verify(cartItemRepository).save(captor.capture());
 
         CartItem savedItem = captor.getValue();
 
+        assertThat(savedItem.getUserId()).isEqualTo(USER_ID);
         assertThat(savedItem.getItemId()).isEqualTo(ITEM_ID);
         assertThat(savedItem.getCount()).isEqualTo(1);
     }
@@ -95,10 +97,10 @@ class CartServiceImplTest {
     @Test
     void updateCart_shouldIncrementExistingItem() {
         // Arrange
-        CartItem cartItem = new CartItem(ITEM_ID);
+        CartItem cartItem = new CartItem(USER_ID, ITEM_ID);
         Item item = createItemWithPrice(ITEM_ID, 100L);
 
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllByUserId(USER_ID))
                 .thenReturn(Flux.just(cartItem));
 
         when(itemService.findById(ITEM_ID))
@@ -107,26 +109,26 @@ class CartServiceImplTest {
         when(itemService.findFreshById(ITEM_ID))
                 .thenReturn(Mono.just(item));
 
-        when(cartItemRepository.incrementItem(ITEM_ID))
+        when(cartItemRepository.incrementItem(USER_ID, ITEM_ID))
                 .thenReturn(Mono.just(1));
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.PLUS))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.PLUS))
                 .verifyComplete();
 
         // Assert
-        verify(cartItemRepository).incrementItem(ITEM_ID);
+        verify(cartItemRepository).incrementItem(USER_ID, ITEM_ID);
         verify(cartItemRepository, never()).save(any(CartItem.class));
     }
 
     @Test
     void updateCart_shouldDecrementExistingItem() {
         // Arrange
-        CartItem cartItem = new CartItem(ITEM_ID);
+        CartItem cartItem = new CartItem(USER_ID, ITEM_ID);
         cartItem.increment();
 
-        when(cartItemRepository.findByItemIdForUpdate(ITEM_ID))
+        when(cartItemRepository.findByItemIdForUpdate(USER_ID, ITEM_ID))
                 .thenReturn(Mono.just(cartItem));
 
         when(cartItemRepository.save(cartItem))
@@ -134,7 +136,7 @@ class CartServiceImplTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.MINUS))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.MINUS))
                 .verifyComplete();
 
         // Assert
@@ -148,9 +150,9 @@ class CartServiceImplTest {
     @Test
     void updateCart_shouldDeleteItemWhenCountIsOneAndActionIsMinus() {
         // Arrange
-        CartItem cartItem = new CartItem(ITEM_ID);
+        CartItem cartItem = new CartItem(USER_ID, ITEM_ID);
 
-        when(cartItemRepository.findByItemIdForUpdate(ITEM_ID))
+        when(cartItemRepository.findByItemIdForUpdate(USER_ID, ITEM_ID))
                 .thenReturn(Mono.just(cartItem));
 
         when(cartItemRepository.delete(cartItem))
@@ -158,7 +160,7 @@ class CartServiceImplTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.MINUS))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.MINUS))
                 .verifyComplete();
 
         // Assert
@@ -170,12 +172,12 @@ class CartServiceImplTest {
     @Test
     void updateCart_shouldDoNothingWhenMinusAndItemNotInCart() {
         // Arrange
-        when(cartItemRepository.findByItemIdForUpdate(ITEM_ID))
+        when(cartItemRepository.findByItemIdForUpdate(USER_ID, ITEM_ID))
                 .thenReturn(Mono.empty());
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.MINUS))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.MINUS))
                 .verifyComplete();
 
         // Assert
@@ -187,11 +189,11 @@ class CartServiceImplTest {
     @Test
     void updateCart_shouldDeleteExistingItem() {
         // Arrange
-        CartItem expectedCartItem = new CartItem(ITEM_ID);
+        CartItem expectedCartItem = new CartItem(USER_ID, ITEM_ID);
         expectedCartItem.increment();
         expectedCartItem.increment();
 
-        when(cartItemRepository.findByItemId(ITEM_ID))
+        when(cartItemRepository.findByUserIdAndItemId(USER_ID, ITEM_ID))
                 .thenReturn(Mono.just(expectedCartItem));
 
         when(cartItemRepository.delete(expectedCartItem))
@@ -199,7 +201,7 @@ class CartServiceImplTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.DELETE))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.DELETE))
                 .verifyComplete();
 
         // Assert
@@ -211,12 +213,12 @@ class CartServiceImplTest {
     @Test
     void updateCart_shouldDoNothingWhenDeleteAndItemNotInCart() {
         // Arrange
-        when(cartItemRepository.findByItemId(ITEM_ID))
+        when(cartItemRepository.findByUserIdAndItemId(USER_ID, ITEM_ID))
                 .thenReturn(Mono.empty());
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.DELETE))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.DELETE))
                 .verifyComplete();
 
         // Assert
@@ -233,12 +235,12 @@ class CartServiceImplTest {
                         new ResponseStatusException(NOT_FOUND)
                 ));
 
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllByUserId(USER_ID))
                 .thenReturn(Flux.empty());
 
         // Act & Assert
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.PLUS))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.PLUS))
                 .expectErrorSatisfies(error ->
                         assertThat(error)
                                 .isInstanceOfSatisfying(
@@ -256,12 +258,12 @@ class CartServiceImplTest {
     @Test
     void updateCart_shouldRejectChangesWhenPurchaseIsPending() {
         // Arrange
-        when(orderRepository.findFirstByStatus(OrderStatus.PENDING))
-                .thenReturn(Mono.just(new Order(100L)));
+        when(orderRepository.findFirstByUserIdAndStatus(USER_ID, OrderStatus.PENDING))
+                .thenReturn(Mono.just(new Order(USER_ID, 100L)));
 
         // Act & Assert
         for (CartAction action : CartAction.values()) {
-            StepVerifier.create(cartService.updateCart(ITEM_ID, action))
+            StepVerifier.create(cartService.updateCart(USER_ID, ITEM_ID, action))
                     .expectErrorSatisfies(error ->
                             assertThat(error)
                                     .isInstanceOfSatisfying(
@@ -274,7 +276,7 @@ class CartServiceImplTest {
         }
 
         verify(cartItemRepository, times(CartAction.values().length))
-                .lockCart();
+                .lockCart(USER_ID);
 
         verifyNoMoreInteractions(cartItemRepository);
         verifyNoInteractions(itemService);
@@ -283,18 +285,18 @@ class CartServiceImplTest {
     @Test
     void updateCart_shouldThrowWhenCartLockIsMissing() {
         // Arrange
-        when(cartItemRepository.lockCart())
+        when(cartItemRepository.lockCart(USER_ID))
                 .thenReturn(Mono.empty());
 
         // Act & Assert
         StepVerifier.create(
-                        cartService.updateCart(ITEM_ID, CartAction.PLUS))
+                        cartService.updateCart(USER_ID, ITEM_ID, CartAction.PLUS))
                 .expectErrorMatches(error ->
                         error instanceof IllegalStateException
                                 && "Cart lock is missing".equals(error.getMessage()))
                 .verify();
 
-        verify(cartItemRepository).lockCart();
+        verify(cartItemRepository).lockCart(USER_ID);
         verifyNoMoreInteractions(cartItemRepository);
         verifyNoInteractions(itemService);
     }
@@ -302,19 +304,19 @@ class CartServiceImplTest {
     @Test
     void getCart_shouldCalculateTotalSum() {
         // Arrange
-        CartItem cartItem = new CartItem(ITEM_ID);
+        CartItem cartItem = new CartItem(USER_ID, ITEM_ID);
         cartItem.increment();
 
         Item item = createItemWithPrice(ITEM_ID, 100L);
 
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllByUserId(USER_ID))
                 .thenReturn(Flux.just(cartItem));
 
         when(itemService.findById(ITEM_ID))
                 .thenReturn(Mono.just(item));
 
         // Act & Assert
-        StepVerifier.create(cartService.getCart())
+        StepVerifier.create(cartService.getCart(USER_ID))
                 .assertNext(cart ->
                         assertThat(cart.total()).isEqualTo(200L))
                 .verifyComplete();
@@ -323,19 +325,19 @@ class CartServiceImplTest {
     @Test
     void getCart_shouldRejectMultiplicationOverflow() {
         // Arrange
-        CartItem cartItem = new CartItem(ITEM_ID);
+        CartItem cartItem = new CartItem(USER_ID, ITEM_ID);
         cartItem.increment();
 
         Item item = createItemWithPrice(ITEM_ID, Long.MAX_VALUE);
 
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllByUserId(USER_ID))
                 .thenReturn(Flux.just(cartItem));
 
         when(itemService.findById(ITEM_ID))
                 .thenReturn(Mono.just(item));
 
         // Act & Assert
-        StepVerifier.create(cartService.getCart())
+        StepVerifier.create(cartService.getCart(USER_ID))
                 .expectErrorSatisfies(error ->
                         assertThat(error).isInstanceOfSatisfying(
                                 ResponseStatusException.class,
@@ -354,13 +356,13 @@ class CartServiceImplTest {
         // Arrange
         long secondItemId = 2L;
 
-        CartItem firstCartItem = new CartItem(ITEM_ID);
-        CartItem secondCartItem = new CartItem(secondItemId);
+        CartItem firstCartItem = new CartItem(USER_ID, ITEM_ID);
+        CartItem secondCartItem = new CartItem(USER_ID, secondItemId);
 
         Item firstItem = createItemWithPrice(ITEM_ID, Long.MAX_VALUE);
         Item secondItem = createItemWithPrice(secondItemId, 1L);
 
-        when(cartItemRepository.findAll())
+        when(cartItemRepository.findAllByUserId(USER_ID))
                 .thenReturn(Flux.just(firstCartItem, secondCartItem));
 
         when(itemService.findById(ITEM_ID))
@@ -370,7 +372,7 @@ class CartServiceImplTest {
                 .thenReturn(Mono.just(secondItem));
 
         // Act & Assert
-        StepVerifier.create(cartService.getCart())
+        StepVerifier.create(cartService.getCart(USER_ID))
                 .expectErrorSatisfies(error ->
                         assertThat(error).isInstanceOfSatisfying(
                                 ResponseStatusException.class,
@@ -386,11 +388,11 @@ class CartServiceImplTest {
 
     @Test
     void updateCart_shouldRejectChangesWhenPurchaseRequiresReview() {
-        when(orderRepository.findFirstByStatus(OrderStatus.REVIEW_REQUIRED))
-                .thenReturn(Mono.just(new Order(100L)));
+        when(orderRepository.findFirstByUserIdAndStatus(USER_ID, OrderStatus.REVIEW_REQUIRED))
+                .thenReturn(Mono.just(new Order(USER_ID, 100L)));
 
         for (CartAction action : CartAction.values()) {
-            StepVerifier.create(cartService.updateCart(ITEM_ID, action))
+            StepVerifier.create(cartService.updateCart(USER_ID, ITEM_ID, action))
                     .expectErrorSatisfies(error ->
                             assertThat(error).isInstanceOfSatisfying(
                                     ResponseStatusException.class,
@@ -401,7 +403,7 @@ class CartServiceImplTest {
         }
 
         verify(cartItemRepository, times(CartAction.values().length))
-                .lockCart();
+                .lockCart(USER_ID);
 
         verifyNoMoreInteractions(cartItemRepository);
         verifyNoInteractions(itemService);

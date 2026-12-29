@@ -1,8 +1,10 @@
 package ru.yandex.practicum.mymarket.service;
 
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpStatus;
@@ -25,6 +27,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 class CartServiceIntegrationTest {
 
     @Autowired
+    private DatabaseClient databaseClient;
+
+    private Long userId;
+
+    private void createTestUser() {
+        userId = databaseClient.sql(
+                "INSERT INTO users (username, password_hash, enabled) " +
+                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
+                .bind("username", "test-" + java.util.UUID.randomUUID())
+                .map((row, metadata) -> row.get("id", Long.class))
+                .one()
+                .block();
+
+        cartItemRepository.createCartLock(userId).block();
+    }
+
+    @Autowired
     private CartService cartService;
 
     @Autowired
@@ -38,10 +57,15 @@ class CartServiceIntegrationTest {
 
     private Long itemId;
 
+    @BeforeEach
+    void setUp() {
+        createTestUser();
+    }
+
     @AfterEach
     void tearDown() {
         if (itemId != null) {
-            cartItemRepository.findByItemId(itemId)
+            cartItemRepository.findByUserIdAndItemId(userId, itemId)
                     .flatMap(cartItemRepository::delete)
                     .then(itemRepository.deleteById(itemId))
                     .block();
@@ -55,12 +79,12 @@ class CartServiceIntegrationTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.PLUS))
+                        cartService.updateCart(userId, itemId, CartAction.PLUS))
                 .verifyComplete();
 
         // Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .assertNext(cartItem -> {
                     assertThat(cartItem.getId()).isNotNull();
                     assertThat(cartItem.getCount()).isEqualTo(1);
@@ -75,18 +99,18 @@ class CartServiceIntegrationTest {
         itemId = createItem();
 
         var expectedCartItemId = cartItemRepository
-                .save(new CartItem(itemId))
+                .save(new CartItem(userId, itemId))
                 .block()
                 .getId();
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.PLUS))
+                        cartService.updateCart(userId, itemId, CartAction.PLUS))
                 .verifyComplete();
 
         // Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .assertNext(cartItem -> {
                     assertThat(cartItem.getId())
                             .isNotNull()
@@ -103,7 +127,7 @@ class CartServiceIntegrationTest {
         // Arrange
         itemId = createItem();
 
-        var expectedCartItem = new CartItem(itemId);
+        var expectedCartItem = new CartItem(userId, itemId);
         expectedCartItem.increment();
         expectedCartItem.increment();
 
@@ -114,12 +138,12 @@ class CartServiceIntegrationTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.MINUS))
+                        cartService.updateCart(userId, itemId, CartAction.MINUS))
                 .verifyComplete();
 
         // Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .assertNext(cartItem -> {
                     assertThat(cartItem.getId())
                             .isEqualTo(expectedCartItemId);
@@ -135,17 +159,17 @@ class CartServiceIntegrationTest {
         // Arrange
         itemId = createItem();
 
-        cartItemRepository.save(new CartItem(itemId))
+        cartItemRepository.save(new CartItem(userId, itemId))
                 .block();
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.MINUS))
+                        cartService.updateCart(userId, itemId, CartAction.MINUS))
                 .verifyComplete();
 
         // Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .verifyComplete();
 
         StepVerifier.create(
@@ -159,7 +183,7 @@ class CartServiceIntegrationTest {
         // Arrange
         itemId = createItem();
 
-        var expectedCartItem = new CartItem(itemId);
+        var expectedCartItem = new CartItem(userId, itemId);
         expectedCartItem.increment();
         expectedCartItem.increment();
 
@@ -167,12 +191,12 @@ class CartServiceIntegrationTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.DELETE))
+                        cartService.updateCart(userId, itemId, CartAction.DELETE))
                 .verifyComplete();
 
         // Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .verifyComplete();
 
         StepVerifier.create(
@@ -188,12 +212,12 @@ class CartServiceIntegrationTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.MINUS))
+                        cartService.updateCart(userId, itemId, CartAction.MINUS))
                 .verifyComplete();
 
         // Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .verifyComplete();
 
         StepVerifier.create(
@@ -209,12 +233,12 @@ class CartServiceIntegrationTest {
 
         // Act
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.DELETE))
+                        cartService.updateCart(userId, itemId, CartAction.DELETE))
                 .verifyComplete();
 
         // Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .verifyComplete();
 
         StepVerifier.create(
@@ -230,7 +254,7 @@ class CartServiceIntegrationTest {
 
         // Act & Assert
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.PLUS))
+                        cartService.updateCart(userId, itemId, CartAction.PLUS))
                 .expectErrorSatisfies(error ->
                         assertThat(error)
                                 .isInstanceOfSatisfying(
@@ -242,14 +266,14 @@ class CartServiceIntegrationTest {
                 .verify();
 
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .verifyComplete();
     }
 
     @Test
     void updateCart_shouldRejectOverflowAndKeepCartAccessible() {
         // Arrange
-        cartItemRepository.deleteAll().block();
+        cartItemRepository.deleteAllByUserId(userId).block();
 
         var item = testData.createItem();
 
@@ -265,24 +289,24 @@ class CartServiceIntegrationTest {
 
         // Act: первое добавление
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.PLUS))
+                        cartService.updateCart(userId, itemId, CartAction.PLUS))
                 .verifyComplete();
 
         // Act & Assert: повторное добавление отклоняется
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.PLUS))
+                        cartService.updateCart(userId, itemId, CartAction.PLUS))
                 .expectError(CartOverflowException.class)
                 .verify();
 
         // Assert: количество в БД не изменилось
         StepVerifier.create(
-                        cartItemRepository.findByItemId(itemId))
+                        cartItemRepository.findByUserIdAndItemId(userId, itemId))
                 .assertNext(cartItem ->
                         assertThat(cartItem.getCount()).isEqualTo(1))
                 .verifyComplete();
 
         // Assert: корзина остаётся доступной
-        StepVerifier.create(cartService.getCart())
+        StepVerifier.create(cartService.getCart(userId))
                 .assertNext(cart -> {
                     assertThat(cart.total()).isEqualTo(Long.MAX_VALUE);
                     assertThat(cart.items()).hasSize(1);
@@ -291,11 +315,11 @@ class CartServiceIntegrationTest {
 
         // Act: удаление товара
         StepVerifier.create(
-                        cartService.updateCart(itemId, CartAction.DELETE))
+                        cartService.updateCart(userId, itemId, CartAction.DELETE))
                 .verifyComplete();
 
         // Assert: корзина пуста
-        StepVerifier.create(cartService.getCart())
+        StepVerifier.create(cartService.getCart(userId))
                 .assertNext(cart -> {
                     assertThat(cart.items()).isEmpty();
                     assertThat(cart.total()).isZero();

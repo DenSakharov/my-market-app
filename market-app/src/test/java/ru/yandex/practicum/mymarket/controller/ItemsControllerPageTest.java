@@ -1,6 +1,12 @@
 package ru.yandex.practicum.mymarket.controller;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
+import org.springframework.context.annotation.Import;
+import ru.yandex.practicum.mymarket.config.SecurityConfig;
+import ru.yandex.practicum.mymarket.repository.UserRepository;
+import ru.yandex.practicum.mymarket.service.CurrentUserService;
+import java.util.Optional;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.reactive.WebFluxTest;
 import org.springframework.http.HttpStatus;
@@ -17,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
 @WebFluxTest(ItemsController.class)
+@Import(SecurityConfig.class)
 class ItemsControllerPageTest {
 
     private static final long ITEM_ID = 1L;
@@ -31,6 +38,18 @@ class ItemsControllerPageTest {
     @MockitoBean
     private CartService cartService;
 
+    @MockitoBean
+    private CurrentUserService currentUserService;
+
+    @MockitoBean
+    private UserRepository userRepository;
+
+    @BeforeEach
+    void setUp() {
+        when(currentUserService.findUserId())
+                .thenReturn(Mono.empty());
+    }
+
     @Test
     void getItem_shouldRenderItemPage() {
         // Arrange
@@ -43,7 +62,7 @@ class ItemsControllerPageTest {
                 0
         );
 
-        when(itemService.findItemDtoById(ITEM_ID))
+        when(itemService.findItemDtoById(ITEM_ID, Optional.empty()))
                 .thenReturn(Mono.just(itemDto));
 
         // Act & Assert
@@ -61,13 +80,13 @@ class ItemsControllerPageTest {
                             .contains(itemDto.imgPath());
                 });
 
-        verify(itemService).findItemDtoById(ITEM_ID);
+        verify(itemService).findItemDtoById(ITEM_ID, Optional.empty());
     }
 
     @Test
     void getItem_shouldReturn404WhenItemDoesNotExist() {
         // Arrange
-        when(itemService.findItemDtoById(MISSING_ITEM_ID))
+        when(itemService.findItemDtoById(MISSING_ITEM_ID, Optional.empty()))
                 .thenReturn(Mono.error(
                         new ResponseStatusException(HttpStatus.NOT_FOUND)
                 ));
@@ -78,7 +97,7 @@ class ItemsControllerPageTest {
                 .exchange()
                 .expectStatus().isNotFound();
 
-        verify(itemService).findItemDtoById(MISSING_ITEM_ID);
+        verify(itemService).findItemDtoById(MISSING_ITEM_ID, Optional.empty());
     }
 
     @Test

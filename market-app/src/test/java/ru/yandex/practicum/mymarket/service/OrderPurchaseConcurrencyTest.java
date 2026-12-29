@@ -4,11 +4,14 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationContext;
+import org.springframework.r2dbc.core.DatabaseClient;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import reactor.core.scheduler.Schedulers;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
-import org.springframework.web.reactive.function.client.WebClient;
+
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
 import ru.yandex.practicum.mymarket.model.CartItem;
@@ -26,12 +29,11 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
-@SpringBootTest(
-        webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
-)
+@SpringBootTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfig.class)
 class OrderPurchaseConcurrencyTest {
@@ -39,8 +41,11 @@ class OrderPurchaseConcurrencyTest {
     private static final Duration TIMEOUT =
             Duration.ofSeconds(15);
 
-    @LocalServerPort
-    private int port;
+    @Autowired
+    private ApplicationContext applicationContext;
+
+    @Autowired
+    private DatabaseClient databaseClient;
 
     @Autowired
     private ItemRepository itemRepository;
@@ -60,7 +65,20 @@ class OrderPurchaseConcurrencyTest {
     @Test
     void simultaneousPurchases_shouldCreateExactlyOneOrder() {
         // Arrange
+        String username = "test-" + UUID.randomUUID();
+
+        Long userId = databaseClient.sql(
+                "INSERT INTO users (username, password_hash, enabled) " +
+                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
+                .bind("username", username)
+                .map((row, metadata) -> row.get("id", Long.class))
+                .one()
+                .block(TIMEOUT);
+
+        cartItemRepository.createCartLock(userId).block(TIMEOUT);
+
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 any(BigDecimal.class)))
                 .thenReturn(Mono.just(
@@ -74,7 +92,7 @@ class OrderPurchaseConcurrencyTest {
                         null, null, 100L)
         ).block(TIMEOUT);
 
-        CartItem cartItem = new CartItem(item.getId());
+        CartItem cartItem = new CartItem(userId, item.getId());
         cartItem.increment();
 
         cartItemRepository.save(cartItem).block(TIMEOUT);
@@ -82,9 +100,14 @@ class OrderPurchaseConcurrencyTest {
         long ordersBefore = orderRepository.count()
                 .block(TIMEOUT);
 
-        WebClient client = WebClient.create(
-                "http://localhost:" + port
-        );
+        WebTestClient client = WebTestClient
+                .bindToApplicationContext(applicationContext)
+                .apply(springSecurity())
+                .configureClient()
+                .responseTimeout(TIMEOUT)
+                .build()
+                .mutateWith(mockUser(username).roles("USER"))
+                .mutateWith(csrf());
 
         // Act
         var statuses = Mono.zip(
@@ -102,7 +125,7 @@ class OrderPurchaseConcurrencyTest {
         assertThat(orderRepository.count().block(TIMEOUT))
                 .isEqualTo(ordersBefore + 1);
 
-        assertThat(cartItemRepository.count().block(TIMEOUT))
+        assertThat(cartItemRepository.findAllByUserId(userId).count().block(TIMEOUT))
                 .isZero();
 
         var orderItems = orderItemRepository.findAll()
@@ -121,6 +144,7 @@ class OrderPurchaseConcurrencyTest {
 
         verify(paymentClientService, atLeastOnce())
                 .makePayment(
+                        eq(userId),
                         purchaseIdCaptor.capture(),
                         amountCaptor.capture()
                 );
@@ -133,7 +157,7 @@ class OrderPurchaseConcurrencyTest {
                 .containsOnly(purchaseIdCaptor.getValue());
 
         var order = orderRepository
-                .findAllByStatus(OrderStatus.COMPLETED)
+                .findAllByUserIdAndStatus(userId, OrderStatus.COMPLETED)
                 .filter(o -> purchaseIdCaptor.getValue()
                         .equals(o.getPurchaseId()))
                 .single()
@@ -143,14 +167,15 @@ class OrderPurchaseConcurrencyTest {
         assertThat(order.getTotalSum()).isEqualTo(200L);
     }
 
-    private Mono<Integer> buy(WebClient client) {
-        return client.post()
-                .uri("/buy")
-                .exchangeToMono(response ->
-                        response.releaseBody()
-                                .thenReturn(
-                                        response.statusCode().value()
-                                )
-                );
+    private Mono<Integer> buy(WebTestClient client) {
+        return Mono.fromCallable(() ->
+                        client.post()
+                                .uri("/buy")
+                                .exchange()
+                                .returnResult(Void.class)
+                                .getStatus()
+                                .value()
+                )
+                .subscribeOn(Schedulers.boundedElastic());
     }
 }

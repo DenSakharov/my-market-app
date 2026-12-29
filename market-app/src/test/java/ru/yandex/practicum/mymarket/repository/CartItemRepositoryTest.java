@@ -3,6 +3,7 @@ package ru.yandex.practicum.mymarket.repository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.boot.test.autoconfigure.data.r2dbc.DataR2dbcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -26,6 +27,23 @@ class CartItemRepositoryTest {
             new TestDataFactory();
 
     @Autowired
+    private DatabaseClient databaseClient;
+
+    private Long userId;
+
+    private void createTestUser() {
+        userId = databaseClient.sql(
+                "INSERT INTO users (username, password_hash, enabled) " +
+                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
+                .bind("username", "test-" + java.util.UUID.randomUUID())
+                .map((row, metadata) -> row.get("id", Long.class))
+                .one()
+                .block();
+
+        cartItemRepository.createCartLock(userId).block();
+    }
+
+    @Autowired
     private CartItemRepository cartItemRepository;
 
     @Autowired
@@ -33,6 +51,7 @@ class CartItemRepositoryTest {
 
     @BeforeEach
     void setUp() {
+        createTestUser();
         cartItemRepository.deleteAll()
                 .then(itemRepository.deleteAll())
                 .block();
@@ -45,14 +64,14 @@ class CartItemRepositoryTest {
                 testData.createItem()
         ).block();
 
-        CartItem cartItem = new CartItem(item.getId());
+        CartItem cartItem = new CartItem(userId, item.getId());
         cartItem.increment();
 
         cartItemRepository.save(cartItem).block();
 
         // Act & Assert
         StepVerifier.create(
-                        cartItemRepository.findByItemId(item.getId()))
+                        cartItemRepository.findByUserIdAndItemId(userId, item.getId()))
                 .assertNext(result -> {
                     assertThat(result.getItemId())
                             .isEqualTo(item.getId());
@@ -70,7 +89,7 @@ class CartItemRepositoryTest {
         ).block();
 
         StepVerifier.create(
-                        cartItemRepository.findByItemId(item.getId()))
+                        cartItemRepository.findByUserIdAndItemId(userId, item.getId()))
                 .verifyComplete();
     }
 
@@ -80,8 +99,8 @@ class CartItemRepositoryTest {
                 testData.createItem()
         ).block();
 
-        CartItem cartItem = new CartItem(item.getId());
-        CartItem duplicateCartItem = new CartItem(item.getId());
+        CartItem cartItem = new CartItem(userId, item.getId());
+        CartItem duplicateCartItem = new CartItem(userId, item.getId());
 
         StepVerifier.create(
                         cartItemRepository.saveAll(
@@ -93,7 +112,7 @@ class CartItemRepositoryTest {
 
     @Test
     void save_shouldRejectNullItem() {
-        CartItem cartItem = new CartItem(null);
+        CartItem cartItem = new CartItem(userId, null);
 
         StepVerifier.create(cartItemRepository.save(cartItem))
                 .expectError(DataIntegrityViolationException.class)
@@ -102,7 +121,7 @@ class CartItemRepositoryTest {
 
     @Test
     void save_shouldRejectNonexistentItem() {
-        CartItem cartItem = new CartItem(Long.MAX_VALUE);
+        CartItem cartItem = new CartItem(userId, Long.MAX_VALUE);
 
         StepVerifier.create(cartItemRepository.save(cartItem))
                 .expectError(DataIntegrityViolationException.class)

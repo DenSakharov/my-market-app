@@ -24,6 +24,7 @@ import static org.springframework.http.HttpStatus.NOT_FOUND;
 @ExtendWith(MockitoExtension.class)
 class OrderServiceImplTest {
 
+    private static final Long USER_ID = TestDataFactory.USER_ID;
     private static final Long ORDER_ID = 1L;
 
     private final TestDataFactory testData =
@@ -46,14 +47,14 @@ class OrderServiceImplTest {
 
     @Test
     void buy_shouldDelegateToCheckoutService() {
-        when(checkoutService.buy())
+        when(checkoutService.buy(USER_ID))
                 .thenReturn(Mono.just(ORDER_ID));
 
-        StepVerifier.create(orderService.buy())
+        StepVerifier.create(orderService.buy(USER_ID))
                 .expectNext(ORDER_ID)
                 .verifyComplete();
 
-        verify(checkoutService).buy();
+        verify(checkoutService).buy(USER_ID);
 
         verifyNoInteractions(
                 orderRepository,
@@ -74,7 +75,7 @@ class OrderServiceImplTest {
         var orderItem1 = new OrderItem(1L, item1, 2);
         var orderItem2 = new OrderItem(2L, item2, 3);
 
-        when(orderRepository.findAllByStatus(OrderStatus.COMPLETED))
+        when(orderRepository.findAllByUserIdAndStatus(USER_ID, OrderStatus.COMPLETED))
                 .thenReturn(Flux.just(order1, order2));
 
         when(orderItemRepository.findAllByOrderId(1L))
@@ -90,7 +91,7 @@ class OrderServiceImplTest {
                 .thenReturn(Mono.just(item2));
 
         // Act & Assert
-        StepVerifier.create(orderService.findAll().collectList())
+        StepVerifier.create(orderService.findAll(USER_ID).collectList())
                 .assertNext(result ->
                         assertThat(result)
                                 .extracting(
@@ -106,10 +107,10 @@ class OrderServiceImplTest {
 
     @Test
     void findAll_shouldReturnEmptyListWhenNoOrders() {
-        when(orderRepository.findAllByStatus(OrderStatus.COMPLETED))
+        when(orderRepository.findAllByUserIdAndStatus(USER_ID, OrderStatus.COMPLETED))
                 .thenReturn(Flux.empty());
 
-        StepVerifier.create(orderService.findAll())
+        StepVerifier.create(orderService.findAll(USER_ID))
                 .verifyComplete();
     }
 
@@ -124,8 +125,9 @@ class OrderServiceImplTest {
         var orderItem =
                 new OrderItem(ORDER_ID, expectedItem, 3);
 
-        when(orderRepository.findByIdAndStatus(
+        when(orderRepository.findByIdAndUserIdAndStatus(
                 ORDER_ID,
+                USER_ID,
                 OrderStatus.COMPLETED))
                 .thenReturn(Mono.just(expectedOrder));
 
@@ -136,7 +138,7 @@ class OrderServiceImplTest {
                 .thenReturn(Mono.just(expectedItem));
 
         // Act & Assert
-        StepVerifier.create(orderService.findById(ORDER_ID))
+        StepVerifier.create(orderService.findById(USER_ID, ORDER_ID))
                 .assertNext(orderDto -> {
                     assertThat(orderDto.id())
                             .isEqualTo(ORDER_ID);
@@ -172,12 +174,13 @@ class OrderServiceImplTest {
 
     @Test
     void findById_shouldThrowWhenOrderNotFound() {
-        when(orderRepository.findByIdAndStatus(
+        when(orderRepository.findByIdAndUserIdAndStatus(
                 ORDER_ID,
+                USER_ID,
                 OrderStatus.COMPLETED))
                 .thenReturn(Mono.empty());
 
-        StepVerifier.create(orderService.findById(ORDER_ID))
+        StepVerifier.create(orderService.findById(USER_ID, ORDER_ID))
                 .expectErrorSatisfies(error ->
                         assertThat(error)
                                 .isInstanceOfSatisfying(

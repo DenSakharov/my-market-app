@@ -30,7 +30,7 @@ class PaymentServiceTest extends PaymentPostgresTest {
 
     @Test
     void makePayment_shouldDecreaseBalance() {
-        StepVerifier.create(paymentService.makePayment(
+        StepVerifier.create(paymentService.makePayment(USER_ID,
                         UUID.randomUUID(),
                         BigDecimal.valueOf(300)))
                 .assertNext(balance -> assertThat(balance)
@@ -42,7 +42,7 @@ class PaymentServiceTest extends PaymentPostgresTest {
 
     @Test
     void makePayment_shouldAllowFullBalancePayment() {
-        StepVerifier.create(paymentService.makePayment(
+        StepVerifier.create(paymentService.makePayment(USER_ID,
                         UUID.randomUUID(),
                         BigDecimal.valueOf(1000)))
                 .assertNext(balance -> assertThat(balance)
@@ -55,7 +55,7 @@ class PaymentServiceTest extends PaymentPostgresTest {
     @Test
     void makePayment_shouldRejectInsufficientFunds() {
         assertError(
-                paymentService.makePayment(
+                paymentService.makePayment(USER_ID,
                         UUID.randomUUID(),
                         BigDecimal.valueOf(1500)),
                 HttpStatus.CONFLICT
@@ -68,7 +68,7 @@ class PaymentServiceTest extends PaymentPostgresTest {
     @ValueSource(longs = {0, -100})
     void makePayment_shouldRejectInvalidAmount(long amount) {
         assertError(
-                paymentService.makePayment(
+                paymentService.makePayment(USER_ID,
                         UUID.randomUUID(),
                         BigDecimal.valueOf(amount)),
                 HttpStatus.BAD_REQUEST
@@ -83,8 +83,8 @@ class PaymentServiceTest extends PaymentPostgresTest {
         BigDecimal amount = BigDecimal.valueOf(300);
 
         StepVerifier.create(
-                        paymentService.makePayment(purchaseId, amount)
-                                .then(paymentService.makePayment(
+                        paymentService.makePayment(USER_ID, purchaseId, amount)
+                                .then(paymentService.makePayment(USER_ID,
                                         purchaseId, amount)))
                 .assertNext(balance -> assertThat(balance)
                         .isEqualByComparingTo("700"))
@@ -98,9 +98,9 @@ class PaymentServiceTest extends PaymentPostgresTest {
         UUID purchaseId = UUID.randomUUID();
 
         assertError(
-                paymentService.makePayment(
+                paymentService.makePayment(USER_ID,
                                 purchaseId, BigDecimal.valueOf(300))
-                        .then(paymentService.makePayment(
+                        .then(paymentService.makePayment(USER_ID,
                                 purchaseId, BigDecimal.valueOf(500))),
                 HttpStatus.UNPROCESSABLE_ENTITY
         );
@@ -115,7 +115,7 @@ class PaymentServiceTest extends PaymentPostgresTest {
 
         StepVerifier.create(
                         Flux.range(0, 2)
-                                .flatMap(i -> paymentService.makePayment(
+                                .flatMap(i -> paymentService.makePayment(USER_ID,
                                         purchaseId, amount))
                                 .collectList())
                 .assertNext(results -> {
@@ -135,7 +135,7 @@ class PaymentServiceTest extends PaymentPostgresTest {
 
         StepVerifier.create(
                         Flux.range(0, 2)
-                                .flatMap(i -> paymentService.makePayment(
+                                .flatMap(i -> paymentService.makePayment(USER_ID,
                                                 UUID.randomUUID(), amount)
                                         .map(balance -> true)
                                         .onErrorResume(
@@ -159,20 +159,98 @@ class PaymentServiceTest extends PaymentPostgresTest {
         BigDecimal amount = BigDecimal.valueOf(1500);
 
         assertError(
-                paymentService.makePayment(purchaseId, amount),
+                paymentService.makePayment(USER_ID, purchaseId, amount),
                 HttpStatus.CONFLICT
         );
 
         assertError(
-                paymentService.makePayment(purchaseId, amount),
+                paymentService.makePayment(USER_ID, purchaseId, amount),
                 HttpStatus.CONFLICT
         );
 
         assertBalance(1000);
     }
 
+
+    @Test
+    void makePayment_shouldNotAffectAnotherUserBalance() {
+        StepVerifier.create(paymentService.makePayment(
+                        USER_ID, UUID.randomUUID(),
+                        BigDecimal.valueOf(300)))
+                .expectNextMatches(balance ->
+                        balance.compareTo(BigDecimal.valueOf(700)) == 0)
+                .verifyComplete();
+
+        assertBalance(700);
+
+        StepVerifier.create(paymentService.getBalance(SECOND_USER_ID))
+                .expectNextMatches(balance ->
+                        balance.compareTo(BigDecimal.valueOf(1000)) == 0)
+                .verifyComplete();
+    }
+
+    @Test
+    void repeatedPayment_shouldRejectDifferentUser() {
+        UUID purchaseId = UUID.randomUUID();
+        BigDecimal amount = BigDecimal.valueOf(300);
+
+        assertError(
+                paymentService.makePayment(USER_ID, purchaseId, amount)
+                        .then(paymentService.makePayment(
+                                SECOND_USER_ID, purchaseId, amount)),
+                HttpStatus.UNPROCESSABLE_ENTITY
+        );
+
+        assertBalance(700);
+
+        StepVerifier.create(paymentService.getBalance(SECOND_USER_ID))
+                .expectNextMatches(balance ->
+                        balance.compareTo(BigDecimal.valueOf(1000)) == 0)
+                .verifyComplete();
+    }
+
+    @Test
+    void concurrentSamePurchaseForDifferentUsers_shouldChargeOnlyOne() {
+        UUID purchaseId = UUID.randomUUID();
+        BigDecimal amount = BigDecimal.valueOf(300);
+
+        StepVerifier.create(
+                        Flux.just(USER_ID, SECOND_USER_ID)
+                                .flatMap(userId ->
+                                        paymentService.makePayment(
+                                                        userId, purchaseId, amount)
+                                                .map(balance -> true)
+                                                .onErrorResume(
+                                                        ResponseStatusException.class,
+                                                        ex -> {
+                                                            assertThat(ex.getStatusCode())
+                                                                    .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+                                                            return Mono.just(false);
+                                                        }))
+                                .collectList())
+                .assertNext(results -> assertThat(results)
+                        .containsExactlyInAnyOrder(true, false))
+                .verifyComplete();
+
+        StepVerifier.create(
+                        Mono.zip(
+                                paymentService.getBalance(USER_ID),
+                                paymentService.getBalance(SECOND_USER_ID)
+                        ))
+                .assertNext(balances -> {
+                    assertThat(balances.getT1().add(balances.getT2()))
+                            .isEqualByComparingTo("1700");
+
+                    assertThat(java.util.List.of(
+                            balances.getT1().longValueExact(),
+                            balances.getT2().longValueExact()
+                    )).containsExactlyInAnyOrder(700L, 1000L);
+                })
+                .verifyComplete();
+    }
+
     private void assertBalance(long expected) {
-        StepVerifier.create(paymentService.getBalance())
+        StepVerifier.create(paymentService.getBalance(USER_ID))
                 .assertNext(balance -> assertThat(balance)
                         .isEqualByComparingTo(
                                 BigDecimal.valueOf(expected)))

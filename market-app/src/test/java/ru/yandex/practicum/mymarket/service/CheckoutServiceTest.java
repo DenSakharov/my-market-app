@@ -66,6 +66,8 @@ class CheckoutServiceTest {
     @Autowired
     private DatabaseClient databaseClient;
 
+    private Long userId;
+
     @BeforeEach
     void setUp() {
         orderItemRepository.deleteAll()
@@ -73,6 +75,16 @@ class CheckoutServiceTest {
                 .then(cartItemRepository.deleteAll())
                 .then(itemRepository.deleteAll())
                 .block(TIMEOUT);
+
+        userId = databaseClient.sql(
+                "INSERT INTO users (username, password_hash, enabled) " +
+                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
+                .bind("username", "test-" + UUID.randomUUID())
+                .map((row, metadata) -> row.get("id", Long.class))
+                .one()
+                .block(TIMEOUT);
+
+        cartItemRepository.createCartLock(userId).block(TIMEOUT);
     }
 
     @Test
@@ -80,11 +92,12 @@ class CheckoutServiceTest {
         var item = createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(successfulPayment());
 
-        var orderId = checkoutService.buy().block(TIMEOUT);
+        var orderId = checkoutService.buy(userId).block(TIMEOUT);
 
         assertThat(orderId).isNotNull();
 
@@ -96,6 +109,7 @@ class CheckoutServiceTest {
         assertThat(order.getStatus())
                 .isEqualTo(OrderStatus.COMPLETED);
 
+        assertThat(order.getUserId()).isEqualTo(userId);
         assertThat(order.getPurchaseId()).isNotNull();
 
         assertThat(order.getTotalSum())
@@ -123,6 +137,7 @@ class CheckoutServiceTest {
                 .isZero();
 
         verify(paymentClientService).makePayment(
+                userId,
                 order.getPurchaseId(),
                 PAYMENT_AMOUNT
         );
@@ -131,7 +146,7 @@ class CheckoutServiceTest {
     @Test
     void buy_shouldThrowWhenCartIsEmpty() {
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.BAD_REQUEST
         );
 
@@ -146,6 +161,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(Mono.error(
@@ -155,7 +171,7 @@ class CheckoutServiceTest {
                 ));
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.CONFLICT
         );
 
@@ -168,6 +184,7 @@ class CheckoutServiceTest {
                 .isEqualTo(1L);
 
         verify(paymentClientService).makePayment(
+                userId,
                 order.getPurchaseId(),
                 PAYMENT_AMOUNT
         );
@@ -178,6 +195,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(Mono.error(
@@ -187,7 +205,7 @@ class CheckoutServiceTest {
                 ));
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.SERVICE_UNAVAILABLE
         );
 
@@ -196,6 +214,7 @@ class CheckoutServiceTest {
         assertThat(order.getStatus())
                 .isEqualTo(OrderStatus.PENDING);
 
+        assertThat(order.getUserId()).isEqualTo(userId);
         assertThat(order.getPurchaseId()).isNotNull();
 
         assertThat(cartItemRepository.count().block(TIMEOUT))
@@ -207,6 +226,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(
@@ -217,7 +237,7 @@ class CheckoutServiceTest {
                 );
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.SERVICE_UNAVAILABLE
         );
 
@@ -228,7 +248,7 @@ class CheckoutServiceTest {
 
         var purchaseId = pendingOrder.getPurchaseId();
 
-        var completedOrderId = checkoutService.buy()
+        var completedOrderId = checkoutService.buy(userId)
                 .block(TIMEOUT);
 
         assertThat(completedOrderId)
@@ -250,6 +270,7 @@ class CheckoutServiceTest {
 
         verify(paymentClientService, times(2))
                 .makePayment(
+                        eq(userId),
                         purchaseIdCaptor.capture(),
                         eq(PAYMENT_AMOUNT)
                 );
@@ -263,6 +284,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(successfulPayment());
@@ -282,7 +304,7 @@ class CheckoutServiceTest {
         try {
             // Оплата успешна, но сохранение заказа завершается ошибкой.
             expectError(
-                    checkoutService.buy(),
+                    checkoutService.buy(userId),
                     HttpStatus.SERVICE_UNAVAILABLE
             );
 
@@ -299,8 +321,7 @@ class CheckoutServiceTest {
             assertThat(cartItemRepository.count().block(TIMEOUT))
                     .isEqualTo(1L);
 
-            verify(paymentClientService).makePayment(
-                    purchaseId,
+            verify(paymentClientService).makePayment(userId, purchaseId,
                     PAYMENT_AMOUNT
             );
         } finally {
@@ -314,7 +335,7 @@ class CheckoutServiceTest {
         }
 
         // Повторная попытка после восстановления БД.
-        var completedOrderId = checkoutService.buy()
+        var completedOrderId = checkoutService.buy(userId)
                 .block(TIMEOUT);
 
         assertThat(completedOrderId).isEqualTo(orderId);
@@ -331,14 +352,14 @@ class CheckoutServiceTest {
                 .isZero();
 
         verify(paymentClientService, times(2))
-                .makePayment(purchaseId, PAYMENT_AMOUNT);
+                .makePayment(userId, purchaseId, PAYMENT_AMOUNT);
     }
 
     @Test
     void buy_shouldRejectMultiplicationOverflow() {
         createCart(Long.MAX_VALUE, 2);
 
-        expectError(checkoutService.buy(), HttpStatus.BAD_REQUEST);
+        expectError(checkoutService.buy(userId), HttpStatus.BAD_REQUEST);
 
         assertThat(orderRepository.count().block(TIMEOUT))
                 .isZero();
@@ -354,7 +375,7 @@ class CheckoutServiceTest {
         createCart(Long.MAX_VALUE, 1);
         createCart(1L, 1);
 
-        expectError(checkoutService.buy(), HttpStatus.BAD_REQUEST);
+        expectError(checkoutService.buy(userId), HttpStatus.BAD_REQUEST);
 
         assertThat(orderRepository.count().block(TIMEOUT))
                 .isZero();
@@ -370,6 +391,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(
@@ -383,7 +405,7 @@ class CheckoutServiceTest {
 
         // Первая попытка: платёжный сервис недоступен.
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.SERVICE_UNAVAILABLE
         );
 
@@ -396,7 +418,7 @@ class CheckoutServiceTest {
 
         // Вторая попытка: конфликт суммы платежа.
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.UNPROCESSABLE_ENTITY
         );
 
@@ -413,12 +435,12 @@ class CheckoutServiceTest {
 
         // Последующие попытки заблокированы.
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.UNPROCESSABLE_ENTITY
         );
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.UNPROCESSABLE_ENTITY
         );
 
@@ -432,7 +454,7 @@ class CheckoutServiceTest {
                 .isEqualTo(1L);
 
         verify(paymentClientService, times(2))
-                .makePayment(purchaseId, PAYMENT_AMOUNT);
+                .makePayment(userId, purchaseId, PAYMENT_AMOUNT);
 
         verifyNoMoreInteractions(paymentClientService);
     }
@@ -454,7 +476,7 @@ class CheckoutServiceTest {
 
         assertThat(item).isNotNull();
 
-        var cartItem = new CartItem(item.getId());
+        var cartItem = new CartItem(userId, item.getId());
 
         for (int i = 1; i < count; i++) {
             cartItem.increment();

@@ -3,6 +3,7 @@ package ru.yandex.practicum.mymarket.service;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
@@ -28,6 +29,23 @@ class CartConcurrencyIntegrationTest {
     private static final int REQUEST_COUNT = 20;
 
     @Autowired
+    private DatabaseClient databaseClient;
+
+    private Long userId;
+
+    private void createTestUser() {
+        userId = databaseClient.sql(
+                "INSERT INTO users (username, password_hash, enabled) " +
+                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
+                .bind("username", "test-" + java.util.UUID.randomUUID())
+                .map((row, metadata) -> row.get("id", Long.class))
+                .one()
+                .block();
+
+        cartItemRepository.createCartLock(userId).block();
+    }
+
+    @Autowired
     private CartService cartService;
 
     @Autowired
@@ -44,6 +62,7 @@ class CartConcurrencyIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        createTestUser();
         orderItemRepository.deleteAll()
                 .then(orderRepository.deleteAll())
                 .then(cartItemRepository.deleteAll())
@@ -57,7 +76,7 @@ class CartConcurrencyIntegrationTest {
 
         updateConcurrently(itemId, CartAction.PLUS, REQUEST_COUNT);
 
-        var cartItems = cartItemRepository.findAll()
+        var cartItems = cartItemRepository.findAllByUserId(userId)
                 .collectList()
                 .block(TIMEOUT);
 
@@ -76,7 +95,7 @@ class CartConcurrencyIntegrationTest {
         updateConcurrently(itemId, CartAction.PLUS, REQUEST_COUNT);
         updateConcurrently(itemId, CartAction.MINUS, REQUEST_COUNT - 1);
 
-        var cartItem = cartItemRepository.findByItemId(itemId)
+        var cartItem = cartItemRepository.findByUserIdAndItemId(userId, itemId)
                 .block(TIMEOUT);
 
         assertThat(cartItem).isNotNull();
@@ -90,7 +109,7 @@ class CartConcurrencyIntegrationTest {
         updateConcurrently(itemId, CartAction.PLUS, REQUEST_COUNT);
         updateConcurrently(itemId, CartAction.MINUS, REQUEST_COUNT + 5);
 
-        assertThat(cartItemRepository.count().block(TIMEOUT))
+        assertThat(cartItemRepository.findAllByUserId(userId).count().block(TIMEOUT))
                 .isZero();
     }
 
@@ -111,7 +130,7 @@ class CartConcurrencyIntegrationTest {
     ) {
         Flux.range(0, requestCount)
                 .flatMap(
-                        ignored -> cartService.updateCart(itemId, action),
+                        ignored -> cartService.updateCart(userId, itemId, action),
                         requestCount
                 )
                 .then()
