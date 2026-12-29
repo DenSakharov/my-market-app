@@ -7,7 +7,7 @@ WORKDIR /build
 COPY . .
 
 RUN --mount=type=cache,id=mymarket-maven,target=/root/.m2,sharing=locked \
-    mvn -B package -Dmaven.test.skip=true
+    mvn -B package -DskipTests
 
 
 FROM eclipse-temurin:21-jre AS market-app
