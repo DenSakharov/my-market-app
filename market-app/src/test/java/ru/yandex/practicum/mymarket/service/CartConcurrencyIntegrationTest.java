@@ -15,6 +15,7 @@ import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderRepository;
+import ru.yandex.practicum.mymarket.testdata.TestDatabaseHelper;
 
 import java.time.Duration;
 
@@ -33,18 +34,6 @@ class CartConcurrencyIntegrationTest {
 
     private Long userId;
 
-    private void createTestUser() {
-        userId = databaseClient.sql(
-                "INSERT INTO users (username, password_hash, enabled) " +
-                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
-                .bind("username", "test-" + java.util.UUID.randomUUID())
-                .map((row, metadata) -> row.get("id", Long.class))
-                .one()
-                .block();
-
-        cartItemRepository.createCartLock(userId).block();
-    }
-
     @Autowired
     private CartService cartService;
 
@@ -62,7 +51,8 @@ class CartConcurrencyIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        createTestUser();
+        userId = TestDatabaseHelper.createUserWithCartLock(
+                databaseClient, cartItemRepository);
         orderItemRepository.deleteAll()
                 .then(orderRepository.deleteAll())
                 .then(cartItemRepository.deleteAll())

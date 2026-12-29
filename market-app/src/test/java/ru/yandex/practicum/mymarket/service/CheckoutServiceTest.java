@@ -20,6 +20,7 @@ import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderRepository;
 import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
+import ru.yandex.practicum.mymarket.testdata.TestDatabaseHelper;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -628,24 +629,8 @@ class CheckoutServiceTest {
     }
 
     private Long createSecondUser() {
-        Long secondUserId = databaseClient.sql("""
-                    INSERT INTO users
-                        (username, password_hash, enabled)
-                    VALUES
-                        (:username, 'unused-test-hash', true)
-                    RETURNING id
-                    """)
-                .bind("username", "test-" + UUID.randomUUID())
-                .map((row, metadata) -> row.get("id", Long.class))
-                .one()
-                .block(TIMEOUT);
-
-        assertThat(secondUserId).isNotNull();
-
-        cartItemRepository.createCartLock(secondUserId)
-                .block(TIMEOUT);
-
-        return secondUserId;
+        return TestDatabaseHelper.createUserWithCartLock(
+                databaseClient, cartItemRepository);
     }
 
     private Item createCart() {

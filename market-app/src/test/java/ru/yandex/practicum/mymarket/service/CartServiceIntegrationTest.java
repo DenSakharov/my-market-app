@@ -18,6 +18,7 @@ import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
+import ru.yandex.practicum.mymarket.testdata.TestDatabaseHelper;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -30,18 +31,6 @@ class CartServiceIntegrationTest {
     private DatabaseClient databaseClient;
 
     private Long userId;
-
-    private void createTestUser() {
-        userId = databaseClient.sql(
-                "INSERT INTO users (username, password_hash, enabled) " +
-                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
-                .bind("username", "test-" + java.util.UUID.randomUUID())
-                .map((row, metadata) -> row.get("id", Long.class))
-                .one()
-                .block();
-
-        cartItemRepository.createCartLock(userId).block();
-    }
 
     @Autowired
     private CartService cartService;
@@ -59,7 +48,8 @@ class CartServiceIntegrationTest {
 
     @BeforeEach
     void setUp() {
-        createTestUser();
+        userId = TestDatabaseHelper.createUserWithCartLock(
+                databaseClient, cartItemRepository);
     }
 
     @AfterEach
