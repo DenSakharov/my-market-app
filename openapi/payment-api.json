@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "MyMarket Payment API",
-    "description": "API for balance checking and payment processing",
-    "version": "1.0.0"
+    "description": "API for user balance checking and payment processing",
+    "version": "2.0.0"
   },
   "servers": [
     {
@@ -20,10 +20,23 @@
       "get": {
         "tags": ["Payment"],
         "operationId": "getBalance",
-        "summary": "Get current balance",
+        "summary": "Get user balance",
+        "parameters": [
+          {
+            "name": "userId",
+            "in": "query",
+            "required": true,
+            "description": "User account identifier",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Current balance",
+            "description": "Current user balance",
             "content": {
               "application/json": {
                 "schema": {
@@ -31,6 +44,9 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Invalid or missing user identifier"
           }
         }
       }
@@ -39,7 +55,7 @@
       "post": {
         "tags": ["Payment"],
         "operationId": "makePayment",
-        "summary": "Process payment",
+        "summary": "Process user payment",
         "requestBody": {
           "required": true,
           "content": {
@@ -62,13 +78,13 @@
             }
           },
           "400": {
-            "description": "Invalid payment amount or missing purchase identifier"
+            "description": "Invalid user identifier, purchase identifier or payment amount"
           },
           "409": {
             "description": "Insufficient funds"
           },
           "422": {
-            "description": "Purchase identifier was already used with a different amount"
+            "description": "Purchase identifier was already used with a different user or amount"
           }
         }
       }
@@ -88,8 +104,14 @@
       },
       "PaymentRequest": {
         "type": "object",
-        "required": ["purchaseId", "amount"],
+        "required": ["userId", "purchaseId", "amount"],
         "properties": {
+          "userId": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1,
+            "description": "User account identifier"
+          },
           "purchaseId": {
             "type": "string",
             "format": "uuid",

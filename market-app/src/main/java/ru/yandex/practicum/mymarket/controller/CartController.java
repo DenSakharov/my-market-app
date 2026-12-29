@@ -99,7 +99,7 @@ public class CartController {
 
                                 model.addAttribute("validCart", validCart);
 
-                                return paymentClientService.getBalance()
+                                return paymentClientService.getBalance(userId)
                                         .map(balance -> {
                                             boolean sufficientFunds =
                                                     balance.compareTo(

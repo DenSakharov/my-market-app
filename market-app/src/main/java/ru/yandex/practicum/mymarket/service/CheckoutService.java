@@ -166,8 +166,10 @@ public class CheckoutService {
 
     private Mono<CheckoutResult> pay(Order order) {
         return paymentClientService.makePayment(
+                        order.getUserId(),
                         order.getPurchaseId(),
-                        BigDecimal.valueOf(order.getTotalSum()))
+                        BigDecimal.valueOf(order.getTotalSum())
+                )
                 .switchIfEmpty(Mono.error(
                         new ResponseStatusException(
                                 HttpStatus.BAD_GATEWAY,
