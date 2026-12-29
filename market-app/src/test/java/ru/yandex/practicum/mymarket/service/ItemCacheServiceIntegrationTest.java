@@ -15,7 +15,18 @@ import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
+import org.springframework.util.unit.DataSize;
+import reactor.core.publisher.Flux;
+import ru.yandex.practicum.mymarket.dto.CatalogItem;
+import ru.yandex.practicum.mymarket.model.CartItem;
+import ru.yandex.practicum.mymarket.repository.CartItemRepository;
+import ru.yandex.practicum.mymarket.repository.ItemRepository;
 
+import java.util.Optional;
+
+import static org.mockito.Mockito.*;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
@@ -231,6 +242,183 @@ class ItemCacheServiceIntegrationTest {
                         .usingRecursiveComparison()
                         .isEqualTo(item))
                 .verifyComplete();
+    }
+
+    @Test
+    void cachedCatalog_shouldKeepCartCountsIsolatedBetweenUsers() {
+        var cacheService = createCacheService(
+                "mymarket:test:" + UUID.randomUUID());
+
+        var itemRepository = mock(ItemRepository.class);
+        var cartItemRepository = mock(CartItemRepository.class);
+
+        var itemService = new ItemServiceImpl(
+                itemRepository,
+                cartItemRepository,
+                mock(ImageValidationService.class),
+                cacheService,
+                DataSize.ofMegabytes(5)
+        );
+
+        Long firstUserId = 1L;
+        Long secondUserId = 2L;
+        Long itemId = 1L;
+
+        var catalogItem = new CatalogItem(
+                itemId, "Товар", "Описание", 100L
+        );
+
+        var firstCartItem = new CartItem(firstUserId, itemId);
+        firstCartItem.increment();
+
+        var secondCartItem = new CartItem(secondUserId, itemId);
+
+        when(itemRepository.findItems(eq(""), any(Pageable.class)))
+                .thenAnswer(invocation -> Mono.just(
+                        new PageImpl<>(
+                                List.of(catalogItem),
+                                invocation.getArgument(1),
+                                1
+                        )
+                ));
+
+        when(cartItemRepository.findAllByUserIdAndItemIdIn(
+                firstUserId, List.of(itemId)))
+                .thenReturn(Flux.just(firstCartItem));
+
+        when(cartItemRepository.findAllByUserIdAndItemIdIn(
+                secondUserId, List.of(itemId)))
+                .thenReturn(Flux.just(secondCartItem));
+
+        // Первый пользователь заполняет общий кеш каталога.
+        StepVerifier.create(itemService.findItems(
+                        "", ItemSort.NO, 1, 10,
+                        Optional.of(firstUserId)))
+                .assertNext(page -> {
+                    assertThat(page.getContent()).hasSize(1);
+                    assertThat(page.getContent().getFirst().count())
+                            .isEqualTo(2);
+                })
+                .verifyComplete();
+
+        // Второй пользователь получает тот же каталог,
+        // но количество из собственной корзины.
+        StepVerifier.create(itemService.findItems(
+                        "", ItemSort.NO, 1, 10,
+                        Optional.of(secondUserId)))
+                .assertNext(page ->
+                        assertThat(page.getContent().getFirst().count())
+                                .isEqualTo(1))
+                .verifyComplete();
+
+        // Анонимный пользователь не получает чужие количества.
+        StepVerifier.create(itemService.findItems(
+                        "", ItemSort.NO, 1, 10,
+                        Optional.empty()))
+                .assertNext(page ->
+                        assertThat(page.getContent().getFirst().count())
+                                .isZero())
+                .verifyComplete();
+
+        // Изменение корзины не требует инвалидирования каталога.
+        firstCartItem.increment();
+
+        StepVerifier.create(itemService.findItems(
+                        "", ItemSort.NO, 1, 10,
+                        Optional.of(firstUserId)))
+                .assertNext(page ->
+                        assertThat(page.getContent().getFirst().count())
+                                .isEqualTo(3))
+                .verifyComplete();
+
+        // Каталог загружен из репозитория только один раз.
+        verify(itemRepository, times(1))
+                .findItems(eq(""), any(Pageable.class));
+
+        verify(cartItemRepository, times(2))
+                .findAllByUserIdAndItemIdIn(
+                        firstUserId, List.of(itemId));
+
+        verify(cartItemRepository, times(1))
+                .findAllByUserIdAndItemIdIn(
+                        secondUserId, List.of(itemId));
+
+        verifyNoMoreInteractions(cartItemRepository);
+    }
+
+    @Test
+    void cachedItem_shouldKeepCartCountsIsolatedBetweenUsers() {
+        var cacheService = createCacheService(
+                "mymarket:test:" + UUID.randomUUID());
+
+        var itemRepository = mock(ItemRepository.class);
+        var cartItemRepository = mock(CartItemRepository.class);
+
+        var itemService = new ItemServiceImpl(
+                itemRepository,
+                cartItemRepository,
+                mock(ImageValidationService.class),
+                cacheService,
+                DataSize.ofMegabytes(5)
+        );
+
+        Long firstUserId = 1L;
+        Long secondUserId = 2L;
+        Long itemId = 1L;
+
+        var item = testData.createItem(itemId);
+
+        var firstCartItem = new CartItem(firstUserId, itemId);
+        firstCartItem.increment();
+
+        var secondCartItem = new CartItem(secondUserId, itemId);
+
+        when(itemRepository.findById(itemId))
+                .thenReturn(Mono.just(item));
+
+        when(cartItemRepository.findByUserIdAndItemId(
+                firstUserId, itemId))
+                .thenReturn(Mono.just(firstCartItem));
+
+        when(cartItemRepository.findByUserIdAndItemId(
+                secondUserId, itemId))
+                .thenReturn(Mono.just(secondCartItem));
+
+        StepVerifier.create(itemService.findItemDtoById(
+                        itemId, Optional.of(firstUserId)))
+                .assertNext(dto ->
+                        assertThat(dto.count()).isEqualTo(2))
+                .verifyComplete();
+
+        StepVerifier.create(itemService.findItemDtoById(
+                        itemId, Optional.of(secondUserId)))
+                .assertNext(dto ->
+                        assertThat(dto.count()).isEqualTo(1))
+                .verifyComplete();
+
+        StepVerifier.create(itemService.findItemDtoById(
+                        itemId, Optional.empty()))
+                .assertNext(dto ->
+                        assertThat(dto.count()).isZero())
+                .verifyComplete();
+
+        firstCartItem.increment();
+
+        StepVerifier.create(itemService.findItemDtoById(
+                        itemId, Optional.of(firstUserId)))
+                .assertNext(dto ->
+                        assertThat(dto.count()).isEqualTo(3))
+                .verifyComplete();
+
+        verify(itemRepository, times(1)).findById(itemId);
+
+        verify(cartItemRepository, times(2))
+                .findByUserIdAndItemId(firstUserId, itemId);
+
+        verify(cartItemRepository, times(1))
+                .findByUserIdAndItemId(secondUserId, itemId);
+
+        verifyNoMoreInteractions(cartItemRepository);
     }
 
     private ItemCacheService createCacheService(String namespace) {
