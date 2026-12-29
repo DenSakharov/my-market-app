@@ -16,6 +16,7 @@ import org.springframework.security.web.server.authentication.logout.RedirectSer
 import org.springframework.security.web.server.authentication.logout.SecurityContextServerLogoutHandler;
 import org.springframework.security.web.server.authentication.logout.WebSessionServerLogoutHandler;
 import ru.yandex.practicum.mymarket.repository.UserRepository;
+import org.springframework.security.web.server.csrf.XorServerCsrfTokenRequestAttributeHandler;
 
 import java.net.URI;
 
@@ -53,7 +54,13 @@ public class SecurityConfig {
         logoutSuccessHandler.setLogoutSuccessUrl(
                 URI.create("/login?logout"));
 
+        var csrfTokenRequestHandler =
+                new MultipartCsrfTokenRequestHandler();
+
         return http
+                .csrf(csrf -> csrf
+                        .csrfTokenRequestHandler(
+                                csrfTokenRequestHandler))
                 .authorizeExchange(exchanges -> exchanges
                         .pathMatchers("/login", "/register").permitAll()
                         .pathMatchers(HttpMethod.GET,
