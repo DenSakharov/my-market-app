@@ -169,7 +169,7 @@ class JwtSecurityIntegrationTest extends PaymentPostgresTest {
                 .claim("azp", CLIENT_ID)
                 .issueTime(Date.from(now.minusSeconds(10)))
                 .notBeforeTime(Date.from(now.minusSeconds(10)))
-                .expirationTime(Date.from(now.plusSeconds(300)))
+                .expirationTime(Date.from(now.plusSeconds(290)))
                 .jwtID(UUID.randomUUID().toString());
 
         switch (scenario) {
@@ -177,11 +177,6 @@ class JwtSecurityIntegrationTest extends PaymentPostgresTest {
                 claims.issueTime(Date.from(now.minusSeconds(600)));
                 claims.notBeforeTime(Date.from(now.minusSeconds(600)));
                 claims.expirationTime(Date.from(now.minusSeconds(300)));
-            }
-
-            case NOT_YET_VALID -> {
-                claims.notBeforeTime(Date.from(now.plusSeconds(300)));
-                claims.expirationTime(Date.from(now.plusSeconds(600)));
             }
 
             case WRONG_ISSUER ->
@@ -202,6 +197,27 @@ class JwtSecurityIntegrationTest extends PaymentPostgresTest {
             case VALID, WRONG_SIGNATURE -> {
                 // Остальные claims остаются корректными.
             }
+
+            case NOT_YET_VALID -> {
+                claims.issueTime(Date.from(now.plusSeconds(300)));
+                claims.notBeforeTime(Date.from(now.plusSeconds(300)));
+                claims.expirationTime(Date.from(now.plusSeconds(600)));
+            }
+
+            case EXCESSIVE_LIFETIME ->
+                    claims.expirationTime(Date.from(now.plusSeconds(291)));
+
+            case MISSING_ISSUED_AT ->
+                    claims.claim("iat", null);
+
+            case MISSING_EXPIRATION ->
+                    claims.claim("exp", null);
+
+            case ZERO_LIFETIME ->
+                    claims.expirationTime(Date.from(now.minusSeconds(10)));
+
+            case NEGATIVE_LIFETIME ->
+                    claims.expirationTime(Date.from(now.minusSeconds(20)));
         }
 
         RSAKey signingKey =
@@ -278,6 +294,11 @@ class JwtSecurityIntegrationTest extends PaymentPostgresTest {
         WRONG_AUDIENCE,
         MISSING_AUDIENCE,
         WRONG_CLIENT,
-        MISSING_CLIENT
+        MISSING_CLIENT,
+        EXCESSIVE_LIFETIME,
+        MISSING_ISSUED_AT,
+        MISSING_EXPIRATION,
+        ZERO_LIFETIME,
+        NEGATIVE_LIFETIME
     }
 }

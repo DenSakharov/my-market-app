@@ -30,3 +30,5 @@ spring:
 
 payment:
   initial-balance: ${PAYMENT_INITIAL_BALANCE:100000}
+  security:
+    max-token-lifetime: 300s

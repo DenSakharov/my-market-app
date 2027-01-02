@@ -7,15 +7,16 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.jwt.Jwt;
-import org.springframework.security.oauth2.jwt.JwtClaimValidator;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
-import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.OAuth2TokenValidator;
+import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
+import org.springframework.security.oauth2.jwt.*;
 import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 
+import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 
 @Configuration
 @EnableWebFluxSecurity
@@ -49,11 +50,27 @@ public class SecurityConfig {
             String issuerUri,
 
             @Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri}")
-            String jwkSetUri
+            String jwkSetUri,
+
+            @Value("${payment.security.max-token-lifetime}")
+            Duration maxTokenLifetime
     ) {
         var decoder = NimbusReactiveJwtDecoder
                 .withJwkSetUri(jwkSetUri)
                 .build();
+
+        var defaultClaimConverter =
+                MappedJwtClaimSetConverter.withDefaults(Map.of());
+
+        decoder.setClaimSetConverter(claims -> {
+            var convertedClaims = defaultClaimConverter.convert(claims);
+
+            if (!claims.containsKey("iat")) {
+                convertedClaims.remove("iat");
+            }
+
+            return convertedClaims;
+        });
 
         var issuerValidator =
                 JwtValidators.createDefaultWithIssuer(issuerUri);
@@ -69,14 +86,54 @@ public class SecurityConfig {
                 "market-app"::equals
         );
 
+        var lifetimeValidator = tokenLifetimeValidator(maxTokenLifetime);
+
         decoder.setJwtValidator(
                 new DelegatingOAuth2TokenValidator<Jwt>(
                         issuerValidator,
                         audienceValidator,
-                        clientValidator
+                        clientValidator,
+                        lifetimeValidator
                 )
         );
 
         return decoder;
+    }
+
+    private OAuth2TokenValidator<Jwt> tokenLifetimeValidator(
+            Duration maxTokenLifetime
+    ) {
+        if (maxTokenLifetime.isZero() || maxTokenLifetime.isNegative()) {
+            throw new IllegalArgumentException(
+                    "Maximum token lifetime must be positive"
+            );
+        }
+
+        return jwt -> {
+            var issuedAt = jwt.getIssuedAt();
+            var expiresAt = jwt.getExpiresAt();
+
+            if (issuedAt == null || expiresAt == null) {
+                return invalidToken("Token must contain iat and exp claims");
+            }
+
+            if (!expiresAt.isAfter(issuedAt)) {
+                return invalidToken("Token expiration must be after issuance");
+            }
+
+            var lifetime = Duration.between(issuedAt, expiresAt);
+
+            if (lifetime.compareTo(maxTokenLifetime) > 0) {
+                return invalidToken("Token lifetime exceeds the allowed maximum");
+            }
+
+            return OAuth2TokenValidatorResult.success();
+        };
+    }
+
+    private OAuth2TokenValidatorResult invalidToken(String description) {
+        return OAuth2TokenValidatorResult.failure(
+                new OAuth2Error("invalid_token", description, null)
+        );
     }
 }
