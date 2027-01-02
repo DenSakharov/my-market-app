@@ -7,6 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import reactor.core.publisher.Sinks;
 import reactor.core.scheduler.Schedulers;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
@@ -27,6 +28,7 @@ import java.math.BigDecimal;
 import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.*;
@@ -77,15 +79,26 @@ class OrderPurchaseConcurrencyTest {
 
         cartItemRepository.createCartLock(userId).block(TIMEOUT);
 
+        var paymentCalls = new AtomicInteger();
+        var secondPaymentArrived = Sinks.<Boolean>one();
+
         when(paymentClientService.makePayment(
                 eq(userId),
                 any(UUID.class),
                 any(BigDecimal.class)))
-                .thenReturn(Mono.just(
-                        new PaymentResponse()
-                                .success(true)
-                                .balance(BigDecimal.valueOf(10000))
-                ));
+                .thenAnswer(invocation -> Mono.defer(() -> {
+                    int callNumber = paymentCalls.incrementAndGet();
+
+                    if (callNumber == 2) {
+                        secondPaymentArrived.tryEmitValue(true);
+                    }
+
+                    return secondPaymentArrived.asMono()
+                            .timeout(Duration.ofSeconds(10))
+                            .map(ignored -> new PaymentResponse()
+                                    .success(true)
+                                    .balance(BigDecimal.valueOf(10000)));
+                }));
 
         Item item = itemRepository.save(
                 new Item("Тестовый товар", "Описание",
@@ -142,7 +155,7 @@ class OrderPurchaseConcurrencyTest {
 
         var amountCaptor = ArgumentCaptor.forClass(BigDecimal.class);
 
-        verify(paymentClientService, atLeastOnce())
+        verify(paymentClientService, times(2))
                 .makePayment(
                         eq(userId),
                         purchaseIdCaptor.capture(),
@@ -152,7 +165,10 @@ class OrderPurchaseConcurrencyTest {
         assertThat(amountCaptor.getAllValues())
                 .containsOnly(BigDecimal.valueOf(200));
 
+        assertThat(paymentCalls.get()).isEqualTo(2);
+
         assertThat(purchaseIdCaptor.getAllValues())
+                .hasSize(2)
                 .doesNotContainNull()
                 .containsOnly(purchaseIdCaptor.getValue());
 
