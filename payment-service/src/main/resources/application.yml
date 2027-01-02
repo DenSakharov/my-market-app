@@ -21,5 +21,14 @@ spring:
     placeholders:
       initialBalance: ${payment.initial-balance}
 
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8082/realms/mymarket}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:http://localhost:8082/realms/mymarket/protocol/openid-connect/certs}
+
 payment:
   initial-balance: ${PAYMENT_INITIAL_BALANCE:100000}
+  security:
+    max-token-lifetime: 300s

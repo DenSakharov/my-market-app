@@ -31,17 +31,27 @@ public class PaymentClientService {
         this.timeout = timeout;
     }
 
-    public Mono<BigDecimal> getBalance() {
-        return paymentApi.getBalance()
+    public Mono<BigDecimal> getBalance(Long userId) {
+        if (userId == null || userId <= 0) {
+            return Mono.error(new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Некорректный идентификатор пользователя"
+            ));
+        }
+
+        return paymentApi.getBalance(userId)
                 .map(BalanceResponse::getBalance)
                 .timeout(timeout);
     }
 
     public Mono<PaymentResponse> makePayment(
+            Long userId,
             UUID purchaseId,
             BigDecimal amount
     ) {
-        if (purchaseId == null
+        if (userId == null
+                || userId <= 0
+                || purchaseId == null
                 || amount == null
                 || amount.signum() <= 0) {
             return Mono.error(new ResponseStatusException(
@@ -52,6 +62,7 @@ public class PaymentClientService {
 
         return paymentApi.makePayment(
                         new PaymentRequest()
+                                .userId(userId)
                                 .purchaseId(purchaseId)
                                 .amount(amount))
                 .timeout(timeout)
@@ -71,7 +82,8 @@ public class PaymentClientService {
                         WebClientResponseException.UnprocessableEntity.class,
                         error -> new ResponseStatusException(
                                 HttpStatus.UNPROCESSABLE_ENTITY,
-                                "Идентификатор покупки использован с другой суммой",
+                                "Идентификатор покупки использован "
+                                        + "с другим пользователем или суммой",
                                 error))
                 .onErrorMap(
                         error -> error instanceof WebClientRequestException

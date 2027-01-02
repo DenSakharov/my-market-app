@@ -32,6 +32,7 @@ import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.model.CartItem;
 
 import java.util.List;
+import java.util.Optional;
 
 import java.io.IOException;
 
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 class ItemServiceImplTest {
 
+    private static final Long USER_ID = TestDataFactory.USER_ID;
     private static final long ITEM_ID = 1L;
 
     private final TestDataFactory testData = new TestDataFactory();
@@ -235,7 +237,8 @@ class ItemServiceImplTest {
                                 search,
                                 itemSort,
                                 pageNumber,
-                                pageSize
+                                pageSize,
+                                Optional.of(USER_ID)
                         ))
                 .assertNext(result -> {
                     assertThat(result.getContent()).isEmpty();
@@ -286,10 +289,10 @@ class ItemServiceImplTest {
 
         List<Long> itemIds = List.of(1L, 2L, 3L);
 
-        CartItem firstCartItem = new CartItem(1L);
+        CartItem firstCartItem = new CartItem(USER_ID, 1L);
         firstCartItem.increment();
 
-        CartItem thirdCartItem = new CartItem(3L);
+        CartItem thirdCartItem = new CartItem(USER_ID, 3L);
 
         when(itemRepository.findItems(eq(""), any(Pageable.class)))
                 .thenAnswer(invocation -> Mono.just(
@@ -300,12 +303,12 @@ class ItemServiceImplTest {
                         )
                 ));
 
-        when(cartItemRepository.findAllByItemIdIn(itemIds))
+        when(cartItemRepository.findAllByUserIdAndItemIdIn(USER_ID, itemIds))
                 .thenReturn(Flux.just(firstCartItem, thirdCartItem));
 
         // Act & Assert
         StepVerifier.create(
-                        itemService.findItems("", ItemSort.NO, 1, 10))
+                        itemService.findItems("", ItemSort.NO, 1, 10, Optional.of(USER_ID)))
                 .assertNext(result -> {
                     assertThat(result.getTotalElements()).isEqualTo(3);
 
@@ -319,11 +322,41 @@ class ItemServiceImplTest {
                 })
                 .verifyComplete();
 
-        verify(cartItemRepository).findAllByItemIdIn(itemIds);
+        verify(cartItemRepository).findAllByUserIdAndItemIdIn(USER_ID, itemIds);
 
         verify(cartItemRepository, never())
-                .findByItemId(anyLong());
+                .findByUserIdAndItemId(anyLong(), anyLong());
 
         verifyNoMoreInteractions(cartItemRepository);
+    }
+
+    @Test
+    void findItems_shouldReturnZeroCountsForAnonymousUser() {
+        CatalogItem item = new CatalogItem(
+                ITEM_ID, "Товар", "Описание", 100L
+        );
+
+        when(itemRepository.findItems(eq(""), any(Pageable.class)))
+                .thenAnswer(invocation -> Mono.just(
+                        new PageImpl<>(
+                                List.of(item),
+                                invocation.getArgument(1),
+                                1
+                        )
+                ));
+
+        StepVerifier.create(
+                        itemService.findItems(
+                                "", ItemSort.NO, 1, 10,
+                                Optional.empty()
+                        ))
+                .assertNext(result -> {
+                    assertThat(result.getContent()).hasSize(1);
+                    assertThat(result.getContent().getFirst().count())
+                            .isZero();
+                })
+                .verifyComplete();
+
+        verifyNoInteractions(cartItemRepository);
     }
 }

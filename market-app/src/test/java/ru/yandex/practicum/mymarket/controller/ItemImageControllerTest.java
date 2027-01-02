@@ -2,6 +2,9 @@ package ru.yandex.practicum.mymarket.controller;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import ru.yandex.practicum.mymarket.config.SecurityConfig;
+import ru.yandex.practicum.mymarket.repository.UserRepository;
 import org.springframework.boot.test.autoconfigure.web.reactive.WebFluxTest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -10,12 +13,14 @@ import org.springframework.test.web.reactive.server.WebTestClient;
 import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.service.CartService;
+import ru.yandex.practicum.mymarket.service.CurrentUserService;
 import ru.yandex.practicum.mymarket.service.ItemService;
 import ru.yandex.practicum.mymarket.testdata.TestDataFactory;
 
 import static org.mockito.Mockito.*;
 
 @WebFluxTest(ItemsController.class)
+@Import(SecurityConfig.class)
 class ItemImageControllerTest {
 
     private static final long PNG_ITEM_ID = 1L;
@@ -37,7 +42,13 @@ class ItemImageControllerTest {
     private ItemService itemService;
 
     @MockitoBean
+    private UserRepository userRepository;
+
+    @MockitoBean
     private CartService cartService;
+
+    @MockitoBean
+    private CurrentUserService currentUserService;
 
     @Test
     void getItemImage_shouldReturnPngBytesAndContentType() {

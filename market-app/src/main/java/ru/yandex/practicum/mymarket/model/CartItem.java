@@ -9,6 +9,8 @@ public class CartItem {
     @Id
     private Long id;
 
+    private Long userId;
+
     private Long itemId;
 
     private int count;
@@ -16,13 +18,18 @@ public class CartItem {
     protected CartItem() {
     }
 
-    public CartItem(Long itemId) {
+    public CartItem(Long userId, Long itemId) {
+        this.userId = userId;
         this.itemId = itemId;
         this.count = 1;
     }
 
     public Long getId() {
         return id;
+    }
+
+    public Long getUserId() {
+        return userId;
     }
 
     public Long getItemId() {

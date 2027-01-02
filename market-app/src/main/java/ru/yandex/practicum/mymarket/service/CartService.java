@@ -6,7 +6,11 @@ import ru.yandex.practicum.mymarket.model.CartAction;
 
 public interface CartService {
 
-    Mono<Void> updateCart(Long itemId, CartAction action);
+    Mono<Void> updateCart(
+            Long userId,
+            Long itemId,
+            CartAction action
+    );
 
-    Mono<CartDto> getCart();
+    Mono<CartDto> getCart(Long userId);
 }

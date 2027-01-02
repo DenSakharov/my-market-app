@@ -23,6 +23,19 @@ services:
       timeout: 3s
       retries: 10
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: [ "start-dev", "--import-realm" ]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:8082
+    ports:
+      - "127.0.0.1:8082:8080"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+      - keycloak_data:/opt/keycloak/data
+
   payment-service:
     build:
       context: .
@@ -36,9 +49,13 @@ services:
       DB_URL: jdbc:postgresql://postgres:5432/market
       DB_USERNAME: market
       DB_PASSWORD: market
+      KEYCLOAK_ISSUER_URI: http://localhost:8082/realms/mymarket
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/mymarket/protocol/openid-connect/certs
     depends_on:
       postgres:
         condition: service_healthy
+      keycloak:
+        condition: service_started
 
   app:
     build:
@@ -56,6 +73,8 @@ services:
       PAYMENT_SERVICE_URL: http://payment-service:8081
       REDIS_HOST: redis
       REDIS_PORT: 6379
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/mymarket/protocol/openid-connect/token
+      PAYMENT_CLIENT_SECRET: ${PAYMENT_CLIENT_SECRET:-market-app-dev-secret}
     depends_on:
       postgres:
         condition: service_healthy
@@ -63,6 +82,9 @@ services:
         condition: service_healthy
       payment-service:
         condition: service_started
+      keycloak:
+        condition: service_started
 
 volumes:
   postgres_data:
+  keycloak_data:

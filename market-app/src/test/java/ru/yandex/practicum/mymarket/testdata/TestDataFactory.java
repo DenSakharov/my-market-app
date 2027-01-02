@@ -24,6 +24,8 @@ import static org.mockito.Mockito.when;
 
 public final class TestDataFactory {
 
+    public static final Long USER_ID = 1L;
+
     public static final String IMAGE_CONTENT_TYPE = "image/png";
 
     private final Faker faker = new Faker(
@@ -79,7 +81,7 @@ public final class TestDataFactory {
     }
 
     public Order createOrder(Long id, Item item, int count) {
-        var order = new Order(item.getPrice() * count);
+        var order = new Order(USER_ID, item.getPrice() * count);
         ReflectionTestUtils.setField(order, "id", id);
         return order;
     }

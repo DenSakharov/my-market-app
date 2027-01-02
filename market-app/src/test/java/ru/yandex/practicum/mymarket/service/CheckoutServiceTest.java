@@ -14,15 +14,13 @@ import org.springframework.web.server.ResponseStatusException;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.config.TestcontainersConfig;
-import ru.yandex.practicum.mymarket.model.CartItem;
-import ru.yandex.practicum.mymarket.model.Item;
-import ru.yandex.practicum.mymarket.model.Order;
-import ru.yandex.practicum.mymarket.model.OrderStatus;
+import ru.yandex.practicum.mymarket.model.*;
 import ru.yandex.practicum.mymarket.payment.dto.PaymentResponse;
 import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderRepository;
 import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
+import ru.yandex.practicum.mymarket.testdata.TestDatabaseHelper;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -64,7 +62,15 @@ class CheckoutServiceTest {
     private PaymentClientService paymentClientService;
 
     @Autowired
+    private CartService cartService;
+
+    @Autowired
+    private OrderService orderService;
+
+    @Autowired
     private DatabaseClient databaseClient;
+
+    private Long userId;
 
     @BeforeEach
     void setUp() {
@@ -73,6 +79,16 @@ class CheckoutServiceTest {
                 .then(cartItemRepository.deleteAll())
                 .then(itemRepository.deleteAll())
                 .block(TIMEOUT);
+
+        userId = databaseClient.sql(
+                "INSERT INTO users (username, password_hash, enabled) " +
+                "VALUES (:username, 'unused-test-hash', true) RETURNING id")
+                .bind("username", "test-" + UUID.randomUUID())
+                .map((row, metadata) -> row.get("id", Long.class))
+                .one()
+                .block(TIMEOUT);
+
+        cartItemRepository.createCartLock(userId).block(TIMEOUT);
     }
 
     @Test
@@ -80,11 +96,12 @@ class CheckoutServiceTest {
         var item = createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(successfulPayment());
 
-        var orderId = checkoutService.buy().block(TIMEOUT);
+        var orderId = checkoutService.buy(userId).block(TIMEOUT);
 
         assertThat(orderId).isNotNull();
 
@@ -96,6 +113,7 @@ class CheckoutServiceTest {
         assertThat(order.getStatus())
                 .isEqualTo(OrderStatus.COMPLETED);
 
+        assertThat(order.getUserId()).isEqualTo(userId);
         assertThat(order.getPurchaseId()).isNotNull();
 
         assertThat(order.getTotalSum())
@@ -123,6 +141,7 @@ class CheckoutServiceTest {
                 .isZero();
 
         verify(paymentClientService).makePayment(
+                userId,
                 order.getPurchaseId(),
                 PAYMENT_AMOUNT
         );
@@ -131,7 +150,7 @@ class CheckoutServiceTest {
     @Test
     void buy_shouldThrowWhenCartIsEmpty() {
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.BAD_REQUEST
         );
 
@@ -146,6 +165,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(Mono.error(
@@ -155,7 +175,7 @@ class CheckoutServiceTest {
                 ));
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.CONFLICT
         );
 
@@ -168,6 +188,7 @@ class CheckoutServiceTest {
                 .isEqualTo(1L);
 
         verify(paymentClientService).makePayment(
+                userId,
                 order.getPurchaseId(),
                 PAYMENT_AMOUNT
         );
@@ -178,6 +199,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(Mono.error(
@@ -187,7 +209,7 @@ class CheckoutServiceTest {
                 ));
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.SERVICE_UNAVAILABLE
         );
 
@@ -196,6 +218,7 @@ class CheckoutServiceTest {
         assertThat(order.getStatus())
                 .isEqualTo(OrderStatus.PENDING);
 
+        assertThat(order.getUserId()).isEqualTo(userId);
         assertThat(order.getPurchaseId()).isNotNull();
 
         assertThat(cartItemRepository.count().block(TIMEOUT))
@@ -207,6 +230,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(
@@ -217,7 +241,7 @@ class CheckoutServiceTest {
                 );
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.SERVICE_UNAVAILABLE
         );
 
@@ -228,7 +252,7 @@ class CheckoutServiceTest {
 
         var purchaseId = pendingOrder.getPurchaseId();
 
-        var completedOrderId = checkoutService.buy()
+        var completedOrderId = checkoutService.buy(userId)
                 .block(TIMEOUT);
 
         assertThat(completedOrderId)
@@ -250,6 +274,7 @@ class CheckoutServiceTest {
 
         verify(paymentClientService, times(2))
                 .makePayment(
+                        eq(userId),
                         purchaseIdCaptor.capture(),
                         eq(PAYMENT_AMOUNT)
                 );
@@ -263,6 +288,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(successfulPayment());
@@ -282,7 +308,7 @@ class CheckoutServiceTest {
         try {
             // Оплата успешна, но сохранение заказа завершается ошибкой.
             expectError(
-                    checkoutService.buy(),
+                    checkoutService.buy(userId),
                     HttpStatus.SERVICE_UNAVAILABLE
             );
 
@@ -299,8 +325,7 @@ class CheckoutServiceTest {
             assertThat(cartItemRepository.count().block(TIMEOUT))
                     .isEqualTo(1L);
 
-            verify(paymentClientService).makePayment(
-                    purchaseId,
+            verify(paymentClientService).makePayment(userId, purchaseId,
                     PAYMENT_AMOUNT
             );
         } finally {
@@ -314,7 +339,7 @@ class CheckoutServiceTest {
         }
 
         // Повторная попытка после восстановления БД.
-        var completedOrderId = checkoutService.buy()
+        var completedOrderId = checkoutService.buy(userId)
                 .block(TIMEOUT);
 
         assertThat(completedOrderId).isEqualTo(orderId);
@@ -331,14 +356,14 @@ class CheckoutServiceTest {
                 .isZero();
 
         verify(paymentClientService, times(2))
-                .makePayment(purchaseId, PAYMENT_AMOUNT);
+                .makePayment(userId, purchaseId, PAYMENT_AMOUNT);
     }
 
     @Test
     void buy_shouldRejectMultiplicationOverflow() {
         createCart(Long.MAX_VALUE, 2);
 
-        expectError(checkoutService.buy(), HttpStatus.BAD_REQUEST);
+        expectError(checkoutService.buy(userId), HttpStatus.BAD_REQUEST);
 
         assertThat(orderRepository.count().block(TIMEOUT))
                 .isZero();
@@ -354,7 +379,7 @@ class CheckoutServiceTest {
         createCart(Long.MAX_VALUE, 1);
         createCart(1L, 1);
 
-        expectError(checkoutService.buy(), HttpStatus.BAD_REQUEST);
+        expectError(checkoutService.buy(userId), HttpStatus.BAD_REQUEST);
 
         assertThat(orderRepository.count().block(TIMEOUT))
                 .isZero();
@@ -370,6 +395,7 @@ class CheckoutServiceTest {
         createCart();
 
         when(paymentClientService.makePayment(
+                eq(userId),
                 any(UUID.class),
                 eq(PAYMENT_AMOUNT)))
                 .thenReturn(
@@ -383,7 +409,7 @@ class CheckoutServiceTest {
 
         // Первая попытка: платёжный сервис недоступен.
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.SERVICE_UNAVAILABLE
         );
 
@@ -396,7 +422,7 @@ class CheckoutServiceTest {
 
         // Вторая попытка: конфликт суммы платежа.
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.UNPROCESSABLE_ENTITY
         );
 
@@ -413,12 +439,12 @@ class CheckoutServiceTest {
 
         // Последующие попытки заблокированы.
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.UNPROCESSABLE_ENTITY
         );
 
         expectError(
-                checkoutService.buy(),
+                checkoutService.buy(userId),
                 HttpStatus.UNPROCESSABLE_ENTITY
         );
 
@@ -432,9 +458,179 @@ class CheckoutServiceTest {
                 .isEqualTo(1L);
 
         verify(paymentClientService, times(2))
-                .makePayment(purchaseId, PAYMENT_AMOUNT);
+                .makePayment(userId, purchaseId, PAYMENT_AMOUNT);
 
         verifyNoMoreInteractions(paymentClientService);
+    }
+
+    @Test
+    void carts_shouldBeIndependentForDifferentUsers() {
+        Long secondUserId = createSecondUser();
+        var item = createCart();
+
+        cartService.updateCart(
+                secondUserId, item.getId(), CartAction.PLUS
+        ).block(TIMEOUT);
+
+        assertThat(cartService.getCart(userId)
+                .block(TIMEOUT).total())
+                .isEqualTo(200L);
+
+        assertThat(cartService.getCart(secondUserId)
+                .block(TIMEOUT).total())
+                .isEqualTo(100L);
+
+        cartService.updateCart(
+                userId, item.getId(), CartAction.DELETE
+        ).block(TIMEOUT);
+
+        assertThat(cartService.getCart(userId)
+                .block(TIMEOUT).items())
+                .isEmpty();
+
+        assertThat(cartService.getCart(secondUserId)
+                .block(TIMEOUT).total())
+                .isEqualTo(100L);
+    }
+
+    @Test
+    void buy_shouldClearOnlyOwnersCartAndHideOrderFromOtherUser() {
+        Long secondUserId = createSecondUser();
+        var item = createCart();
+
+        cartItemRepository.save(
+                new CartItem(secondUserId, item.getId())
+        ).block(TIMEOUT);
+
+        when(paymentClientService.makePayment(
+                eq(userId),
+                any(UUID.class),
+                eq(PAYMENT_AMOUNT)))
+                .thenReturn(successfulPayment());
+
+        Long orderId = checkoutService.buy(userId)
+                .block(TIMEOUT);
+
+        assertThat(orderId).isNotNull();
+
+        StepVerifier.create(
+                        cartItemRepository.findAllByUserId(userId))
+                .verifyComplete();
+
+        StepVerifier.create(
+                        cartItemRepository.findByUserIdAndItemId(
+                                secondUserId, item.getId()))
+                .assertNext(cartItem ->
+                        assertThat(cartItem.getCount()).isEqualTo(1))
+                .verifyComplete();
+
+        StepVerifier.create(orderService.findById(userId, orderId))
+                .assertNext(order ->
+                        assertThat(order.id()).isEqualTo(orderId))
+                .verifyComplete();
+
+        StepVerifier.create(orderService.findAll(secondUserId))
+                .verifyComplete();
+
+        StepVerifier.create(orderService.findAll(userId))
+                .assertNext(order ->
+                        assertThat(order.id()).isEqualTo(orderId))
+                .verifyComplete();
+
+        StepVerifier.create(
+                        orderService.findById(secondUserId, orderId))
+                .expectErrorSatisfies(error ->
+                        assertThat(error).isInstanceOfSatisfying(
+                                ResponseStatusException.class,
+                                ex -> assertThat(ex.getStatusCode())
+                                        .isEqualTo(HttpStatus.NOT_FOUND)))
+                .verify(TIMEOUT);
+    }
+
+    @Test
+    void pendingOrder_shouldNotBlockAnotherUsersCartOrPurchase() {
+        verifyOrderLockIsolation(
+                HttpStatus.SERVICE_UNAVAILABLE,
+                OrderStatus.PENDING
+        );
+    }
+
+    @Test
+    void reviewRequiredOrder_shouldNotBlockAnotherUsersCartOrPurchase() {
+        verifyOrderLockIsolation(
+                HttpStatus.UNPROCESSABLE_ENTITY,
+                OrderStatus.REVIEW_REQUIRED
+        );
+    }
+
+    private void verifyOrderLockIsolation(
+            HttpStatus paymentError,
+            OrderStatus expectedStatus) {
+
+        Long secondUserId = createSecondUser();
+        var item = createCart();
+
+        when(paymentClientService.makePayment(
+                eq(userId),
+                any(UUID.class),
+                eq(PAYMENT_AMOUNT)))
+                .thenReturn(Mono.error(
+                        new ResponseStatusException(paymentError)));
+
+        expectError(checkoutService.buy(userId), paymentError);
+
+        var firstOrder = orderRepository
+                .findFirstByUserIdAndStatus(userId, expectedStatus)
+                .block(TIMEOUT);
+
+        assertThat(firstOrder).isNotNull();
+
+        StepVerifier.create(cartService.updateCart(
+                        secondUserId, item.getId(), CartAction.PLUS))
+                .verifyComplete();
+
+        when(paymentClientService.makePayment(
+                eq(secondUserId),
+                any(UUID.class),
+                eq(BigDecimal.valueOf(ITEM_PRICE))))
+                .thenReturn(successfulPayment());
+
+        Long secondOrderId = checkoutService.buy(secondUserId)
+                .block(TIMEOUT);
+
+        assertThat(secondOrderId)
+                .isNotNull()
+                .isNotEqualTo(firstOrder.getId());
+
+        var secondOrder = orderRepository
+                .findById(secondOrderId)
+                .block(TIMEOUT);
+
+        assertThat(secondOrder.getUserId())
+                .isEqualTo(secondUserId);
+
+        assertThat(secondOrder.getStatus())
+                .isEqualTo(OrderStatus.COMPLETED);
+
+        assertThat(secondOrder.getPurchaseId())
+                .isNotEqualTo(firstOrder.getPurchaseId());
+
+        assertThat(orderRepository.findById(firstOrder.getId())
+                .block(TIMEOUT).getStatus())
+                .isEqualTo(expectedStatus);
+
+        assertThat(cartService.getCart(userId)
+                .block(TIMEOUT).total())
+                .isEqualTo(PAYMENT_AMOUNT.longValueExact());
+
+        assertThat(cartService.getCart(secondUserId)
+                .block(TIMEOUT).items())
+                .isEmpty();
+    }
+
+    private Long createSecondUser() {
+        return TestDatabaseHelper.createUserWithCartLock(
+                databaseClient, cartItemRepository);
     }
 
     private Item createCart() {
@@ -454,7 +650,7 @@ class CheckoutServiceTest {
 
         assertThat(item).isNotNull();
 
-        var cartItem = new CartItem(item.getId());
+        var cartItem = new CartItem(userId, item.getId());
 
         for (int i = 1; i < count; i++) {
             cartItem.increment();

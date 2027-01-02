@@ -1,5 +1,6 @@
 package ru.yandex.practicum.payment.service;
 
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.r2dbc.core.DatabaseClient;
 import org.springframework.stereotype.Service;
@@ -18,12 +19,21 @@ public class PaymentService {
 
     private final DatabaseClient database;
     private final TransactionalOperator transaction;
+    private final BigDecimal initialBalance;
 
     public PaymentService(
             DatabaseClient database,
-            ReactiveTransactionManager transactionManager
+            ReactiveTransactionManager transactionManager,
+            @Value("${payment.initial-balance}") BigDecimal initialBalance
     ) {
+        if (initialBalance.signum() < 0) {
+            throw new IllegalArgumentException(
+                    "Initial balance cannot be negative"
+            );
+        }
+
         this.database = database;
+        this.initialBalance = initialBalance;
 
         var definition = new DefaultTransactionDefinition();
 
@@ -41,32 +51,53 @@ public class PaymentService {
         );
     }
 
-    public Mono<BigDecimal> getBalance() {
-        return readBalance(false);
+    public Mono<BigDecimal> getBalance(Long userId) {
+        if (userId == null || userId <= 0) {
+            return Mono.error(new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "Valid user identifier is required"
+            ));
+        }
+
+        return transaction.transactional(
+                ensureAccount(userId)
+                        .then(Mono.defer(() ->
+                                readBalance(userId, false)))
+        );
     }
 
     public Mono<BigDecimal> makePayment(
+            Long userId,
             UUID purchaseId,
             BigDecimal amount
     ) {
-        if (purchaseId == null
+        if (userId == null
+                || userId <= 0
+                || purchaseId == null
                 || amount == null
                 || amount.signum() <= 0) {
 
             return Mono.error(new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Purchase identifier and positive amount are required"
+                    "User identifier, purchase identifier "
+                            + "and positive amount are required"
             ));
         }
 
-        Mono<ProcessedPayment> operation = readBalance(true)
-                .flatMap(balance -> findPayment(purchaseId)
+        Mono<ProcessedPayment> operation =
+                lockPurchase(purchaseId)
+                        .then(Mono.defer(() ->
+                                findPayment(purchaseId)))
                         .flatMap(previous -> {
-                            if (previous.amount().compareTo(amount) != 0) {
+                            if (!previous.userId().equals(userId)
+                                    || previous.amount()
+                                    .compareTo(amount) != 0) {
+
                                 return Mono.error(
                                         new ResponseStatusException(
                                                 HttpStatus.UNPROCESSABLE_ENTITY,
-                                                "Purchase identifier was used with another amount"
+                                                "Purchase identifier was used "
+                                                        + "with another user or amount"
                                         )
                                 );
                             }
@@ -74,9 +105,17 @@ public class PaymentService {
                             return Mono.just(previous);
                         })
                         .switchIfEmpty(Mono.defer(() ->
-                                processNew(purchaseId, amount, balance)
-                        ))
-                );
+                                ensureAccount(userId)
+                                        .then(Mono.defer(() ->
+                                                readBalance(userId, true)))
+                                        .flatMap(balance ->
+                                                processNew(
+                                                        userId,
+                                                        purchaseId,
+                                                        amount,
+                                                        balance
+                                                ))
+                        ));
 
         return transaction.transactional(operation)
                 .flatMap(result -> result.success()
@@ -87,26 +126,72 @@ public class PaymentService {
                 )));
     }
 
-    private Mono<BigDecimal> readBalance(boolean lock) {
+    private Mono<Void> ensureAccount(Long userId) {
+        return database.sql("""
+                        INSERT INTO payment.balance (
+                            user_id,
+                            amount
+                        )
+                        VALUES (
+                            :userId,
+                            :initialBalance
+                        )
+                        ON CONFLICT (user_id) DO NOTHING
+                        """)
+                .bind("userId", userId)
+                .bind("initialBalance", initialBalance)
+                .fetch()
+                .rowsUpdated()
+                .then();
+    }
+
+    private Mono<Void> lockPurchase(UUID purchaseId) {
+        long lockKey = purchaseId.getMostSignificantBits()
+                ^ purchaseId.getLeastSignificantBits();
+
+        return database.sql("""
+                        SELECT pg_advisory_xact_lock(:lockKey)
+                        """)
+                .bind("lockKey", lockKey)
+                .map((row, metadata) -> Boolean.TRUE)
+                .one()
+                .then();
+    }
+
+    private Mono<BigDecimal> readBalance(
+            Long userId,
+            boolean lock
+    ) {
         return database.sql(
-                        "SELECT amount FROM payment.balance WHERE id = 1"
+                        """
+                        SELECT amount
+                        FROM payment.balance
+                        WHERE user_id = :userId
+                        """
                                 + (lock ? " FOR UPDATE" : "")
                 )
+                .bind("userId", userId)
                 .mapValue(BigDecimal.class)
                 .one()
                 .switchIfEmpty(Mono.error(
-                        new IllegalStateException("Payment balance is missing")
+                        new IllegalStateException(
+                                "Payment balance is missing"
+                        )
                 ));
     }
 
     private Mono<ProcessedPayment> findPayment(UUID purchaseId) {
         return database.sql("""
-                        SELECT amount, success, balance_after
+                        SELECT user_id,
+                               amount,
+                               success,
+                               balance_after
                         FROM payment.payments
                         WHERE purchase_id = :purchaseId
                         """)
                 .bind("purchaseId", purchaseId)
                 .map((row, metadata) -> new ProcessedPayment(
+                        row.get("user_id", Long.class),
                         row.get("amount", BigDecimal.class),
                         Boolean.TRUE.equals(
                                 row.get("success", Boolean.class)
@@ -117,6 +202,7 @@ public class PaymentService {
     }
 
     private Mono<ProcessedPayment> processNew(
+            Long userId,
             UUID purchaseId,
             BigDecimal amount,
             BigDecimal balance
@@ -128,6 +214,7 @@ public class PaymentService {
                 : balance;
 
         ProcessedPayment result = new ProcessedPayment(
+                userId,
                 amount,
                 success,
                 balanceAfter
@@ -137,8 +224,9 @@ public class PaymentService {
                 ? database.sql("""
                         UPDATE payment.balance
                         SET amount = :balance
-                        WHERE id = 1
+                        WHERE user_id = :userId
                         """)
+                .bind("userId", userId)
                 .bind("balance", balanceAfter)
                 .fetch()
                 .rowsUpdated()
@@ -153,18 +241,21 @@ public class PaymentService {
                 database.sql("""
                         INSERT INTO payment.payments (
                             purchase_id,
+                            user_id,
                             amount,
                             success,
                             balance_after
                         )
                         VALUES (
                             :purchaseId,
+                            :userId,
                             :amount,
                             :success,
                             :balanceAfter
                         )
                         """)
                         .bind("purchaseId", purchaseId)
+                        .bind("userId", userId)
                         .bind("amount", amount)
                         .bind("success", success)
                         .bind("balanceAfter", balanceAfter)
@@ -179,6 +270,7 @@ public class PaymentService {
     }
 
     private record ProcessedPayment(
+            Long userId,
             BigDecimal amount,
             boolean success,
             BigDecimal balanceAfter

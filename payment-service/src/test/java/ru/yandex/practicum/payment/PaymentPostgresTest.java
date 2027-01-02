@@ -11,6 +11,9 @@ import java.time.Duration;
 
 public abstract class PaymentPostgresTest {
 
+    protected static final Long USER_ID = 1L;
+    protected static final Long SECOND_USER_ID = 2L;
+
     static final PostgreSQLContainer<?> POSTGRES =
             new PostgreSQLContainer<>("postgres:16-alpine");
 
@@ -45,9 +48,7 @@ public abstract class PaymentPostgresTest {
                 .fetch()
                 .rowsUpdated()
                 .then(database.sql("""
-                        UPDATE payment.balance
-                        SET amount = 1000
-                        WHERE id = 1
+                        DELETE FROM payment.balance
                         """)
                         .fetch()
                         .rowsUpdated())

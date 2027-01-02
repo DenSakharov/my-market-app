@@ -15,17 +15,26 @@ import ru.yandex.practicum.mymarket.dto.ItemActionRequest;
 import ru.yandex.practicum.mymarket.dto.PagingDto;
 import ru.yandex.practicum.mymarket.model.ItemSort;
 import ru.yandex.practicum.mymarket.service.CartService;
+import ru.yandex.practicum.mymarket.service.CurrentUserService;
 import ru.yandex.practicum.mymarket.service.ItemService;
+
+import java.util.Optional;
 
 @Controller
 public class ItemsController {
 
     private final ItemService itemService;
     private final CartService cartService;
+    private final CurrentUserService currentUserService;
 
-    public ItemsController(ItemService itemService, CartService cartService) {
+    public ItemsController(
+            ItemService itemService,
+            CartService cartService,
+            CurrentUserService currentUserService
+    ) {
         this.itemService = itemService;
         this.cartService = cartService;
+        this.currentUserService = currentUserService;
     }
 
     @GetMapping({"/", "/items"})
@@ -36,7 +45,6 @@ public class ItemsController {
             @RequestParam(defaultValue = "5") int pageSize,
             Model model
     ) {
-
         if (pageNumber < 1 || pageSize < 1 || pageSize > 100) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
@@ -44,7 +52,22 @@ public class ItemsController {
             );
         }
 
-        return itemService.findItems(search, sort, pageNumber, pageSize)
+        return currentUserService.findUserId()
+                .map(Optional::of)
+                .defaultIfEmpty(Optional.empty())
+                .flatMap(userId -> {
+                    model.addAttribute(
+                            "authenticated",
+                            userId.isPresent());
+
+                    return itemService.findItems(
+                            search,
+                            sort,
+                            pageNumber,
+                            pageSize,
+                            userId
+                    );
+                })
                 .map(page -> {
                     model.addAttribute("items", page.getContent());
                     model.addAttribute("search", search);
@@ -62,15 +85,19 @@ public class ItemsController {
 
     @GetMapping("/items/{id}/image")
     @ResponseBody
-    public Mono<ResponseEntity<byte[]>> getItemImage(@PathVariable Long id) {
+    public Mono<ResponseEntity<byte[]>> getItemImage(
+            @PathVariable Long id
+    ) {
         return itemService.findById(id).map(item -> {
-            if (item.getImage() == null || item.getImage().length == 0) {
+            if (item.getImage() == null
+                    || item.getImage().length == 0) {
                 return ResponseEntity.notFound().build();
             }
 
             var contentType = item.getImageContentType() == null
                     ? MediaType.APPLICATION_OCTET_STREAM
-                    : MediaType.parseMediaType(item.getImageContentType());
+                    : MediaType.parseMediaType(
+                    item.getImageContentType());
 
             return ResponseEntity.ok()
                     .contentType(contentType)
@@ -84,26 +111,36 @@ public class ItemsController {
             @PathVariable("id") Long id,
             Model model
     ) {
-        return itemService.findItemDtoById(id)
-                .map(itemDto -> {
-                    model.addAttribute("item", itemDto);
-                    return "item";
-                });
+        return currentUserService.findUserId()
+                .map(Optional::of)
+                .defaultIfEmpty(Optional.empty())
+                .flatMap(userId ->
+                        renderItemPage(id, userId, model));
     }
 
     @PostMapping("/items/{id}")
     public Mono<String> updateItemCart(
             @PathVariable("id") Long id,
             @Valid @ModelAttribute ItemActionRequest request,
-            Model model) {
-
-        return cartService.updateCart(id, request.action())
-                .then(getItemPage(id, model));
+            Model model
+    ) {
+        return currentUserService.requireUserId()
+                .flatMap(userId ->
+                        cartService.updateCart(
+                                        userId,
+                                        id,
+                                        request.action())
+                                .then(Mono.defer(() ->
+                                        renderItemPage(
+                                                id,
+                                                Optional.of(userId),
+                                                model))));
     }
+
     @PostMapping("/items")
     public Mono<String> postItems(
-            @Valid @ModelAttribute CartActionRequest request) {
-
+            @Valid @ModelAttribute CartActionRequest request
+    ) {
         String redirectUrl = UriComponentsBuilder
                 .fromPath("/items")
                 .queryParam("search", "{search}")
@@ -114,9 +151,26 @@ public class ItemsController {
                 .buildAndExpand(request.getSearch())
                 .toUriString();
 
-        return cartService.updateCart(
-                        request.getId(),
-                        request.getAction())
+        return currentUserService.requireUserId()
+                .flatMap(userId ->
+                        cartService.updateCart(
+                                userId,
+                                request.getId(),
+                                request.getAction()))
                 .thenReturn("redirect:" + redirectUrl);
+    }
+
+    private Mono<String> renderItemPage(
+            Long id,
+            Optional<Long> userId,
+            Model model
+    ) {
+        model.addAttribute("authenticated", userId.isPresent());
+
+        return itemService.findItemDtoById(id, userId)
+                .map(itemDto -> {
+                    model.addAttribute("item", itemDto);
+                    return "item";
+                });
     }
 }

@@ -3,6 +3,9 @@ package ru.yandex.practicum.mymarket.controller;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Import;
+import ru.yandex.practicum.mymarket.config.SecurityConfig;
+import ru.yandex.practicum.mymarket.repository.UserRepository;
 import org.springframework.boot.test.autoconfigure.web.reactive.WebFluxTest;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.MultipartBodyBuilder;
@@ -12,8 +15,11 @@ import org.springframework.web.reactive.function.BodyInserters;
 import ru.yandex.practicum.mymarket.service.ItemService;
 
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.csrf;
+import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.mockUser;
 
 @WebFluxTest(ItemCreationController.class)
+@Import(SecurityConfig.class)
 class ItemCreationControllerTest {
 
     @Autowired
@@ -21,6 +27,9 @@ class ItemCreationControllerTest {
 
     @MockitoBean
     private ItemService itemService;
+
+    @MockitoBean
+    private UserRepository userRepository;
 
     @ParameterizedTest
     @ValueSource(longs = {0L, -100L})
@@ -35,7 +44,10 @@ class ItemCreationControllerTest {
                 .filename("test.png")
                 .contentType(MediaType.IMAGE_PNG);
 
-        webTestClient.post()
+        webTestClient
+                .mutateWith(mockUser("test-user").roles("USER"))
+                .mutateWith(csrf())
+                .post()
                 .uri("/items/new")
                 .contentType(MediaType.MULTIPART_FORM_DATA)
                 .body(BodyInserters.fromMultipartData(body.build()))

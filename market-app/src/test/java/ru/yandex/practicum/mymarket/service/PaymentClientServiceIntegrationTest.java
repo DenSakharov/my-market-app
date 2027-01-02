@@ -13,6 +13,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import reactor.test.StepVerifier;
 import ru.yandex.practicum.mymarket.config.PaymentClientConfig;
 
+import org.springframework.security.oauth2.client.ReactiveOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import reactor.core.publisher.Mono;
+
+import static org.mockito.Mockito.*;
+
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.net.InetSocketAddress;
@@ -28,6 +35,7 @@ class PaymentClientServiceIntegrationTest {
     private HttpServer server;
     private PaymentClientService paymentClientService;
 
+    private static final Long USER_ID = 1L;
     private static final UUID PURCHASE_ID = UUID.randomUUID();
     private static final BigDecimal PAYMENT_AMOUNT = BigDecimal.valueOf(300);
 
@@ -41,8 +49,22 @@ class PaymentClientServiceIntegrationTest {
         var baseUrl = "http://127.0.0.1:"
                 + server.getAddress().getPort();
 
+        var manager = mock(ReactiveOAuth2AuthorizedClientManager.class);
+        var authorizedClient = mock(OAuth2AuthorizedClient.class);
+
+        var token = new OAuth2AccessToken(
+                OAuth2AccessToken.TokenType.BEARER,
+                "test-access-token",
+                java.time.Instant.now(),
+                java.time.Instant.now().plusSeconds(300)
+        );
+
+        when(authorizedClient.getAccessToken()).thenReturn(token);
+        when(manager.authorize(any()))
+                .thenReturn(Mono.just(authorizedClient));
+
         var paymentApi = new PaymentClientConfig()
-                .paymentApi(baseUrl);
+                .paymentApi(baseUrl, manager);
 
         paymentClientService =
                 new PaymentClientService(
@@ -63,7 +85,7 @@ class PaymentClientServiceIntegrationTest {
                         {"balance": 1000}
                         """));
 
-        StepVerifier.create(paymentClientService.getBalance())
+        StepVerifier.create(paymentClientService.getBalance(USER_ID))
                 .assertNext(balance -> assertThat(balance)
                         .isEqualByComparingTo("1000"))
                 .verifyComplete();
@@ -73,9 +95,13 @@ class PaymentClientServiceIntegrationTest {
     void makePayment_shouldSendAmountAndReturnResponse() throws IOException {
         var requestBody = new AtomicReference<String>();
         var requestMethod = new AtomicReference<String>();
+        var authorization = new AtomicReference<String>();
 
         server.createContext("/api/payments", exchange -> {
             requestMethod.set(exchange.getRequestMethod());
+            authorization.set(
+                    exchange.getRequestHeaders().getFirst("Authorization")
+            );
 
             requestBody.set(new String(
                     exchange.getRequestBody().readAllBytes(),
@@ -87,7 +113,7 @@ class PaymentClientServiceIntegrationTest {
         });
 
         StepVerifier.create(
-                        paymentClientService.makePayment(PURCHASE_ID, PAYMENT_AMOUNT))
+                        paymentClientService.makePayment(USER_ID, PURCHASE_ID, PAYMENT_AMOUNT))
                 .assertNext(response -> {
                     assertThat(response.getSuccess()).isTrue();
                     assertThat(response.getBalance())
@@ -96,8 +122,12 @@ class PaymentClientServiceIntegrationTest {
                 .verifyComplete();
 
         assertThat(requestMethod.get()).isEqualTo("POST");
+        assertThat(authorization.get())
+                .isEqualTo("Bearer test-access-token");
 
         var json = new ObjectMapper().readTree(requestBody.get());
+
+        assertThat(json.get("userId").asLong()).isEqualTo(USER_ID);
 
         assertThat(json.get("purchaseId").asText())
                 .isEqualTo(PURCHASE_ID.toString());
@@ -114,7 +144,7 @@ class PaymentClientServiceIntegrationTest {
                         """));
 
         StepVerifier.create(
-                        paymentClientService.makePayment(PURCHASE_ID, PAYMENT_AMOUNT))
+                        paymentClientService.makePayment(USER_ID, PURCHASE_ID, PAYMENT_AMOUNT))
                 .expectErrorSatisfies(error ->
                         assertThat(error).isInstanceOfSatisfying(
                                 ResponseStatusException.class,
@@ -132,7 +162,7 @@ class PaymentClientServiceIntegrationTest {
                         """));
 
         StepVerifier.create(
-                        paymentClientService.makePayment(PURCHASE_ID, PAYMENT_AMOUNT))
+                        paymentClientService.makePayment(USER_ID, PURCHASE_ID, PAYMENT_AMOUNT))
                 .expectErrorSatisfies(error ->
                         assertThat(error).isInstanceOfSatisfying(
                                 ResponseStatusException.class,
@@ -148,7 +178,7 @@ class PaymentClientServiceIntegrationTest {
         server.stop(0);
 
         StepVerifier.create(
-                        paymentClientService.makePayment(PURCHASE_ID, PAYMENT_AMOUNT))
+                        paymentClientService.makePayment(USER_ID, PURCHASE_ID, PAYMENT_AMOUNT))
                 .expectErrorSatisfies(error ->
                         assertThat(error).isInstanceOfSatisfying(
                                 ResponseStatusException.class,
@@ -173,8 +203,7 @@ class PaymentClientServiceIntegrationTest {
 
         // Act & Assert
         StepVerifier.create(
-                        paymentClientService.makePayment(
-                                PURCHASE_ID,
+                        paymentClientService.makePayment(USER_ID, PURCHASE_ID,
                                 PAYMENT_AMOUNT))
                 .expectErrorSatisfies(error ->
                         assertThat(error).isInstanceOfSatisfying(

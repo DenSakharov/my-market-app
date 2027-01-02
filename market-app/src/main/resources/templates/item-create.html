@@ -1,59 +1,153 @@
+
 <!DOCTYPE html>
 <html lang="ru" xmlns:th="http://www.thymeleaf.org">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Добавить товар</title>
+    <title>Добавить товар | MyMarket</title>
+
+    <link rel="stylesheet" th:href="@{/css/auth.css}">
 </head>
+
 <body>
-<main>
-    <h1>Добавить товар</h1>
+<div class="auth-container wide">
+    <main class="auth-window">
 
-    <form th:action="@{/items/new}"
-          th:object="${createItemRequest}"
-          method="post"
-          enctype="multipart/form-data">
+        <div class="window-toolbar">
+            <div class="traffic-lights" aria-hidden="true">
+                <span class="traffic-light red"></span>
+                <span class="traffic-light yellow"></span>
+                <span class="traffic-light green"></span>
+            </div>
 
-        <div>
-            <label for="title">Название</label>
-            <input id="title" type="text" th:field="*{title}" required maxlength="255">
-            <p th:if="${#fields.hasErrors('title')}" th:errors="*{title}"></p>
+            <span class="window-title">MyMarket — Catalog</span>
         </div>
 
-        <div>
-            <label for="description">Описание</label>
-            <textarea id="description"
-                      th:field="*{description}"
-                      required
-                      maxlength="2000"></textarea>
-            <p th:if="${#fields.hasErrors('description')}"
-               th:errors="*{description}"></p>
+        <nav class="window-nav">
+            <a th:href="@{/items}">Каталог</a>
+            <a th:href="@{/orders}">Заказы</a>
+            <a th:href="@{/cart/items}">Корзина</a>
+            <a th:href="@{/logout}">Выйти</a>
+        </nav>
+
+        <div class="auth-content">
+
+            <div class="auth-header">
+                <div class="app-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.5"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+                        <path d="M12 3 3 7.5 12 12l9-4.5L12 3Z"/>
+                        <path d="M3 7.5v9L12 21l9-4.5v-9"/>
+                        <path d="M12 12v9"/>
+                        <path d="m7.5 5.25 9 4.5"/>
+                    </svg>
+                </div>
+
+                <h1>Добавить товар</h1>
+                <p>Новая позиция в каталоге MyMarket</p>
+            </div>
+
+            <form th:action="@{/items/new}"
+                  th:object="${createItemRequest}"
+                  method="post"
+                  enctype="multipart/form-data">
+
+                <div class="form-group">
+                    <label for="title">Название товара</label>
+
+                    <input id="title"
+                           class="form-input"
+                           type="text"
+                           th:field="*{title}"
+                           placeholder="Введите название"
+                           required
+                           maxlength="255">
+
+                    <p class="form-error"
+                       th:if="${#fields.hasErrors('title')}"
+                       th:errors="*{title}"></p>
+                </div>
+
+                <div class="form-group">
+                    <label for="description">Описание</label>
+
+                    <textarea id="description"
+                              class="form-input"
+                              th:field="*{description}"
+                              placeholder="Расскажите о товаре"
+                              required
+                              maxlength="2000"></textarea>
+
+                    <p class="form-hint">
+                        До 2000 символов
+                    </p>
+
+                    <p class="form-error"
+                       th:if="${#fields.hasErrors('description')}"
+                       th:errors="*{description}"></p>
+                </div>
+
+                <div class="form-group">
+                    <label for="image">Изображение</label>
+
+                    <input id="image"
+                           class="form-input"
+                           type="file"
+                           name="image"
+                           accept="image/*"
+                           required>
+
+                    <p class="form-hint">
+                        JPEG, PNG, GIF или BMP. До 5 МБ.
+                    </p>
+
+                    <p class="form-error"
+                       th:if="${#fields.hasErrors('image')}"
+                       th:errors="*{image}"></p>
+                </div>
+
+                <div class="form-group">
+                    <label for="price">Цена, ₽</label>
+
+                    <input id="price"
+                           class="form-input"
+                           type="number"
+                           th:field="*{price}"
+                           placeholder="Введите цену"
+                           min="1"
+                           required>
+
+                    <p class="form-error"
+                       th:if="${#fields.hasErrors('price')}"
+                       th:errors="*{price}"></p>
+                </div>
+
+                <button class="auth-button" type="submit">
+                    Сохранить товар
+                </button>
+
+            </form>
+
+            <div class="auth-links">
+                <a class="back-link" th:href="@{/items}">
+                    ← Вернуться в каталог
+                </a>
+            </div>
+
+            <div class="terminal-status">
+                System ready <span class="cursor">_</span>
+            </div>
+
+            <footer class="auth-footer">
+                MyMarket · Catalog Management
+            </footer>
+
         </div>
-
-        <div>
-            <label for="image">Изображение</label>
-            <input id="image"
-                   type="file"
-                   name="image"
-                   accept="image/*"
-                   required>
-            <p th:if="${#fields.hasErrors('image')}" th:errors="*{image}"></p>
-        </div>
-
-        <div>
-            <label for="price">Цена, руб.</label>
-            <input id="price"
-                   type="number"
-                   th:field="*{price}"
-                   min="1"
-                   required>
-            <p th:if="${#fields.hasErrors('price')}" th:errors="*{price}"></p>
-        </div>
-
-        <button type="submit">Сохранить товар</button>
-    </form>
-
-    <a th:href="@{/items}">Вернуться в каталог</a>
-</main>
+    </main>
+</div>
 </body>
 </html>

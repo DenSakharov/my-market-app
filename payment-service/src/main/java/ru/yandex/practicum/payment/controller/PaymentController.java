@@ -21,9 +21,10 @@ public class PaymentController implements PaymentApi {
 
     @Override
     public Mono<ResponseEntity<BalanceResponse>> getBalance(
+            Long userId,
             ServerWebExchange exchange
     ) {
-        return paymentService.getBalance()
+        return paymentService.getBalance(userId)
                 .map(balance -> new BalanceResponse()
                         .balance(balance))
                 .map(ResponseEntity::ok);
@@ -36,6 +37,7 @@ public class PaymentController implements PaymentApi {
     ) {
         return paymentRequest
                 .flatMap(request -> paymentService.makePayment(
+                        request.getUserId(),
                         request.getPurchaseId(),
                         request.getAmount()
                 ))

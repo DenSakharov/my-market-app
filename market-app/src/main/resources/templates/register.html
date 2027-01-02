@@ -1,0 +1,163 @@
+
+<!DOCTYPE html>
+<html lang="ru" xmlns:th="http://www.thymeleaf.org">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1">
+
+    <title>Регистрация — MyMarket</title>
+
+    <link rel="stylesheet" th:href="@{/css/auth.css}">
+</head>
+
+<body>
+
+<main class="auth-container">
+
+    <section class="auth-window">
+
+        <div class="window-toolbar">
+
+            <div class="traffic-lights" aria-hidden="true">
+                <span class="traffic-light red"></span>
+                <span class="traffic-light yellow"></span>
+                <span class="traffic-light green"></span>
+            </div>
+
+            <span class="window-title">
+                MyMarket — Registration
+            </span>
+
+        </div>
+
+        <div class="auth-content">
+
+            <header class="auth-header">
+
+                <div class="app-icon" aria-hidden="true">
+
+                    <svg viewBox="0 0 24 24"
+                         fill="none"
+                         stroke="currentColor"
+                         stroke-width="1.5"
+                         stroke-linecap="round"
+                         stroke-linejoin="round">
+
+                        <path d="M5 7h14l1 14H4L5 7Z"/>
+
+                        <path d="M9 9V5a3 3 0 0 1 6 0v4"/>
+
+                    </svg>
+
+                </div>
+
+                <h1>Создать аккаунт</h1>
+
+                <p>Добро пожаловать в MyMarket</p>
+
+            </header>
+
+            <div th:if="${error != null}"
+                 th:text="${error}"
+                 class="alert alert-error"
+                 role="alert">
+            </div>
+
+            <form th:action="@{/register}" method="post">
+
+                <div class="form-group">
+
+                    <label for="username">
+                        Имя пользователя
+                    </label>
+
+                    <input type="text"
+                           id="username"
+                           name="username"
+                           th:value="${username}"
+                           class="form-input"
+                           placeholder="Введите логин"
+                           minlength="3"
+                           maxlength="50"
+                           pattern="[a-zA-Z0-9_.\-]{3,50}"
+                           autocomplete="username"
+                           required>
+
+                    <div class="form-hint">
+                        От 3 до 50 символов: латинские буквы,
+                        цифры, точка, дефис и подчёркивание.
+                    </div>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label for="password">
+                        Пароль
+                    </label>
+
+                    <input type="password"
+                           id="password"
+                           name="password"
+                           class="form-input"
+                           placeholder="Не менее 8 символов"
+                           minlength="8"
+                           maxlength="72"
+                           autocomplete="new-password"
+                           required>
+
+                </div>
+
+                <div class="form-group">
+
+                    <label for="confirmPassword">
+                        Повторите пароль
+                    </label>
+
+                    <input type="password"
+                           id="confirmPassword"
+                           name="confirmPassword"
+                           class="form-input"
+                           placeholder="Повторите пароль"
+                           minlength="8"
+                           maxlength="72"
+                           autocomplete="new-password"
+                           required>
+
+                </div>
+
+                <button type="submit" class="auth-button">
+                    Создать аккаунт
+                </button>
+
+            </form>
+
+            <div class="auth-links">
+
+                Уже есть аккаунт?
+                <a th:href="@{/login}">Войти</a>
+
+                <a th:href="@{/items}" class="back-link">
+                    ← Вернуться в магазин
+                </a>
+
+            </div>
+
+            <div class="terminal-status" aria-hidden="true">
+                system.status = ready<span class="cursor">_</span>
+            </div>
+
+        </div>
+
+    </section>
+
+    <footer class="auth-footer">
+        MyMarket · Secure Shopping
+    </footer>
+
+</main>
+
+</body>
+</html>
